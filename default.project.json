@@ -1,0 +1,23 @@
+{
+  "name": "AnimeAuraWalls",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "LihFolk": { "$path": "src/lib" },
+      "Game": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "Server": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": { "$path": "src/client" }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false
+      }
+    }
+  }
+}
