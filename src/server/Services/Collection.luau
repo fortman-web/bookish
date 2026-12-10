@@ -112,6 +112,7 @@ function Collection.Hatch(player: Player, eggId: string, count: number): Net.Res
 		-- Auto-equip into a free slot so new players feel the boost right away.
 		local equip = equippedCount(data) < slots
 		data.Pets[uid] = { Id = pick.id, E = equip }
+		data.PetsSeen[pick.id] = true
 		table.insert(results, { uid = uid, id = pick.id })
 		if rarityRank(def.rarity) >= 6 then
 			Notify.Announce(`{player.DisplayName} hatched a {def.rarity} {def.name}!`, Rarities.ByName[def.rarity].color)
@@ -206,8 +207,14 @@ function Collection.RollTitle(player: Player): Net.Result
 			return Net.fail("NotEnoughWins", { cost = cost })
 		end
 	end
-	local finals = Odds.Flatten(titleTiers, { luck = stats.titleLuck })
-	local pick = Odds.Pick(finals, rng)
+	local pick
+	if Balance.TutorialEnabled and data.TutorialStep == 4 then
+		-- Tutorial roll: always the starter title (see Titles.Starter).
+		pick = { id = Titles.Starter.id }
+	else
+		local finals = Odds.Flatten(titleTiers, { luck = stats.titleLuck })
+		pick = Odds.Pick(finals, rng)
+	end
 	local def = Titles.ById[pick.id]
 	data.Titles[pick.id] = (data.Titles[pick.id] or 0) + 1
 	data.TitleRolls += 1
@@ -218,7 +225,7 @@ function Collection.RollTitle(player: Player): Net.Result
 		equipped = true
 	end
 	local rank = rarityRank(def.rarity)
-	if rank >= 5 then
+	if rank >= 5 and def.oneIn > 0 then
 		Notify.Announce(`{player.DisplayName} rolled the {def.rarity} title "{def.name}" ({Format.OneIn(def.oneIn)})!`, Rarities.ByName[def.rarity].color)
 	end
 	-- Lists changed only when something new appeared or the title changed.
@@ -236,6 +243,26 @@ function Collection.EquipTitle(player: Player, id: string): Net.Result
 		return Net.fail("NotOwned")
 	end
 	data.Title = id
+	GameData.Changed(player, true)
+	return Net.ok()
+end
+
+-- Player preferences saved with their data. Only these keys, only booleans.
+local SETTING_KEYS = {
+	AutoEquipTitles = true,
+	Sfx = true,
+	Music = true,
+	ReducedMotion = true,
+	LargeUI = true,
+	HideOthers = true,
+}
+
+function Collection.SetSetting(player: Player, key: string, value: boolean): Net.Result
+	local data = GameData.Get(player)
+	if not data then
+		return Net.fail("NotReady")
+	end
+	data.Settings[key] = value
 	GameData.Changed(player, true)
 	return Net.ok()
 end
@@ -384,6 +411,11 @@ function Collection.Init()
 		rate = { burst = 5, perSecond = 3 },
 		args = { T.string(32, "^[%w]*$") },
 		handler = Collection.EquipTitle,
+	})
+	Net.Handle("SetSetting", {
+		rate = { burst = 8, perSecond = 2 },
+		args = { T.key(SETTING_KEYS), T.boolean },
+		handler = Collection.SetSetting,
 	})
 	Net.Handle("SetAutoEquipTitles", {
 		rate = { burst = 3, perSecond = 1 },

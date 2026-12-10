@@ -12,4 +12,5 @@ return table.freeze({
 	Balance = require(script.Balance),
 	Rewards = require(script.Rewards),
 	Shop = require(script.Shop),
+	Codes = require(script.Codes),
 })

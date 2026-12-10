@@ -16,7 +16,7 @@ local Net = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Net"
 
 local Client = script.Parent.Parent
 local Store = require(Client.Store)
-local Kit = require(Client.UI.Kit)
+local Ui = require(Client.UI.Ui)
 
 local player = Players.LocalPlayer
 local Balance = Config.Balance
@@ -31,21 +31,24 @@ local function popText(position: Vector2, amount: number)
 	if not layer then
 		return
 	end
-	local label = Kit.Label({
-		Parent = layer,
-		Text = `+{Format.Number(amount)}`,
-		TextColor3 = Kit.Colors.Aura,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(position.X + math.random(-20, 20), position.Y + math.random(-10, 10)),
-		Size = UDim2.fromOffset(160, 36),
-		MaxTextSize = 32,
-		StrokeThickness = 2.5,
+	local label = Ui.text("number", `+{Format.Number(amount)}`, {
+		color = Ui.P.aura,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.fromOffset(position.X + math.random(-20, 20), position.Y + math.random(-10, 10)),
+		size = UDim2.fromOffset(180, 40),
+		parent = layer,
 	})
-	label.Rotation = math.random(-12, 12)
-	Kit.Tween(label, { Position = label.Position - UDim2.fromOffset(0, 70), TextTransparency = 1 }, 0.7)
+	label.Rotation = math.random(-10, 10)
 	local stroke = label:FindFirstChildOfClass("UIStroke")
+	if Ui.Theme.isReducedMotion() then
+		task.delay(0.5, function()
+			label:Destroy()
+		end)
+		return
+	end
+	Ui.tween(label, { Position = label.Position - UDim2.fromOffset(0, 70), TextTransparency = 1 }, 0.7)
 	if stroke then
-		Kit.Tween(stroke, { Transparency = 1 }, 0.7)
+		Ui.tween(stroke, { Transparency = 1 }, 0.7)
 	end
 	task.delay(0.75, function()
 		label:Destroy()
@@ -71,7 +74,7 @@ function Input.Click(screenPosition: Vector2?)
 	end
 	lastClick = now
 	Net.Send("Click")
-	Kit.Sound("Tap", 0.25)
+	Ui.sound("Tap", 0.25)
 	local stats = Store.stats
 	if stats then
 		local camera = workspace.CurrentCamera
@@ -80,15 +83,21 @@ function Input.Click(screenPosition: Vector2?)
 	end
 end
 
--- screenGui must have no UIScale and IgnoreGuiInset = false, so the
+-- Pops live in their own unscaled layer that keeps the top-bar inset, so
 -- InputObject positions line up with label offsets.
-function Input.Mount(screenGui: ScreenGui)
-	layer = Kit.new("Frame", {
+function Input.Mount()
+	local gui = Ui.new("ScreenGui", {
 		Name = "ClickPops",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		DisplayOrder = 5,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	layer = Ui.new("Frame", {
+		Name = "Layer",
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
-		ZIndex = 15,
-		Parent = screenGui,
+		Parent = gui,
 	})
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if processed then

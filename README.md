@@ -2,9 +2,11 @@
 
 This is an anime-themed incremental simulator in the "+1" genre. You click to gain Aura, and your heroes smash walls with it. You climb 500 walls per world, beat a boss every 50 walls, and claim Wins at checkpoint rooms. Wins buy heroes, eggs, title rolls and upgrades. Rebirths unlock stronger training dummies, and clearing a world opens the next.
 
-Everything is built in code (Luau + [Rojo](https://rojo.space)). The map, the stand-in models and all UI are generated at runtime, so the game is playable before any art exists. Real models drop in by name later (see [Adding art and sound](#adding-art-and-sound)).
+Everything is built in code (Luau + [Rojo](https://rojo.space)). The map is a clean, generated blockout and all UI uses the **LihFolk UI kit** ("Ink and Candy", `src/ui`). There are **no placeholder models**: heroes, pets, bosses and training dummies show nothing in the world until real models are added, but every system works and shows in the menus (initials tiles stand in for portraits). Real models and icons drop in by name (see [Adding art and sound](#adding-art-and-sound)).
 
-> **Status: reviewed and checked, not yet play-tested in Studio.** It compiles, builds into a place with Rojo, passes a type check against the Roblox API definitions, and the pure maths passes 337 tests. The first Play test in Studio is still to do. Expect small fixes there.
+> **Status: first Studio play test done (unpublished place, single player).** Clicking, the passive tick, training dummies, the generated map, breaking walls 1 to 10, claiming the wall-10 room, daily rewards, title rolls and the purchase checks all work. Not yet play-tested: bosses, rebirths, eggs with enough Wins, portals, saving with real data stores, Robux purchases, and multi-player.
+>
+> In an unpublished place (or without Studio API access), Studio runs on in-memory data and warns in the Output that progress is not saved.
 
 ---
 
@@ -34,7 +36,7 @@ Before pressing Play:
 | Step | What happens |
 |---|---|
 | Click anywhere | +Aura per click (set by your best hero, multiplied by everything else). There is also a free "+1 every second" tick. |
-| Stand on a training dummy pad while clicking | x2 to x100 Aura in World 1 (up to x40,000 in World 3). Each dummy needs a number of rebirths. |
+| Stand on a training pad while clicking | x2 to x100 Aura in World 1 (up to x40,000 in World 3). Each pad needs a number of rebirths. |
 | Walk into the lane | Your hero auto-attacks the next wall. Damage = your current Aura x damage bonuses. |
 | Every 10 walls | A checkpoint room. Step on the green pad to claim its Wins; the run ends and you return to the start line. |
 | Warp pad / Worlds menu | Start a run from any checkpoint you have reached, so you farm the furthest rooms. |
@@ -100,6 +102,16 @@ Known balance choice: the Secret title (1 in 1,000,000, x1000) follows the desig
 - [ ] **Play-test in Studio,** including a multi-player test (Test > Start with 2 to 3 players).
 - [ ] Keep `storeName = "AuraWalls_PlayerData_v1"` (in `src/server/Main.server.luau`) once live: renaming it would start everyone from zero.
 
+## UI
+
+All menus are LihFolk windows built once at start-up (`UI/Menus.Define`) and run by the kit controller: fit-to-screen scaling, one menu at a time, dimmer, tap-outside, gamepad focus and ButtonB to close.
+
+- **Left launcher grid:** Heroes, Pets, Upgrades, Titles, Items, Worlds, Rebirth, Settings. **Right column:** Shop, Rewards, Auto (click). Badges (`!`) show when something is affordable or claimable.
+- **HUD:** Aura / Wins / Rebirths chips, per-click and training pills, boss bar, wall progress, boost timers. Toasts sit bottom-centre.
+- **Egg window** opens from an egg pad's prompt; hatch results play in a full-screen reveal.
+- **Settings** (sound effects, music, reduced motion, larger menus, hide other players' followers) save to the player's data through the `SetSetting` remote (whitelisted keys, booleans only).
+- Kit sources are vendored in `src/ui` with small additions: extra menu themes, fallback icons for game nouns, a right launcher column, `Controller.onHudScale`, and `Theme.muted`.
+
 ## Adding art and sound
 
 Create `ReplicatedStorage/Assets` in Studio. Anything here is picked up by name, so no code changes are needed.
@@ -111,14 +123,17 @@ Create `ReplicatedStorage/Assets` in Studio. Anything here is picked up by name,
 | `Assets/Walls` | `Boss_<world>_<n>`, e.g. `Boss_1_10` | boss model |
 | `Assets/Sounds` | `Click`, `Tap`, `Hit`, `Break`, `Hatch`, `Rare`, `Reward`, `Error`, `Purchase`, `Rebirth`, `Roll`, `EggShake`, `Slam`, `Hurt`, `BossStart`, `BossDefeated`, `Open` | Sound objects (use sounds you have the rights to) |
 
-Artifact icons: set `icon = "rbxassetid://..."` on an artifact in `Config/Artifacts.luau`.
+Icons and portraits: call `Icons.register(name, "rbxassetid://...")` from the kit (`ReplicatedStorage.LihFolkUI.LihFolkUIIcons`) or fill its `Assets` table. Menu art uses `hero_<id>`, `pet_<id>`, `egg_<id>` and `artifact_<id>`; HUD and buttons use `aura`, `wins`, `hero`, `pet`, `egg`, `title`, `item`, `world`, `upgrade`, `roll`, `boost`, `gift`, `shop` and the kit's own names. Until registered, each draws a clean fallback.
+
+Training pads, egg pads and boss arenas are bare markers in the blockout: place your dummy, egg and boss models on them (bosses via `Assets/Walls`).
 
 The map is generated by `MapBuilder` unless a `Workspace.Map` folder already exists. To hand-build the map, keep the tags and attributes the scripts use:
 - `RoomPlatform` (World, Wall)
 - `WorldPortal` (World)
 - `WarpPad` (World)
 - `EggStand` (Egg), with a ProximityPrompt carrying an `Egg` attribute
-- `TrainingDummy` (World, Index, Rebirths, Multiplier)
+- `TrainingPad` (World, Index, Rebirths, Multiplier)
+- `WorldGate` (World)
 - `LeaderboardBoard` (Board)
 
 ## Project layout
@@ -140,11 +155,13 @@ src/server/  -> ServerScriptService.Server
   Services/Collection         eggs/pets, titles, artifacts, trails
   Services/Rewards            daily streak, playtime gifts
   Services/Monetization       game passes, developer products (single ProcessReceipt)
-  Services/MapBuilder         generated map
+  Services/MapBuilder         generated blockout map (tags + attributes, no models)
 src/client/  -> StarterPlayerScripts.Client
   Main.client.luau, Store     bootstrap and read-only state mirror
   Controllers/                Input (clicks), Walls (local walls, bosses), Followers, Nametags, WorldFX
-  UI/                         Kit, Windows, Toast, Hud, Panels/* (Heroes, Pets+Eggs, Upgrades, Titles, Items, Worlds, Daily, Gifts, Shop)
+  Settings.luau               player settings (saved on the server, applied on the client)
+  UI/                         Ui (kit + helpers), Menus, Hud, Toast, Panels/* (Heroes, Pets+Egg, Upgrades, Titles, Items, Worlds, Rebirth, Settings, Shop, Rewards)
+src/ui/      -> ReplicatedStorage.LihFolkUI   LihFolk UI kit (Theme, Icons, Components, Controller)
 tests/Formula.spec.luau       pure tests (run outside Studio)
 tools/                        simulator, bundler and runner for pure tests
 ```

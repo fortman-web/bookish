@@ -71,6 +71,9 @@ function GameData.MakeDefault(): { [string]: any }
 		Boosts = {}, -- kind -> unix expiry
 		Daily = { Streak = 0, LastDay = -1 },
 		Settings = { AutoEquipTitles = true },
+		PetsSeen = {}, -- petId -> true: every pet ever hatched (egg previews)
+		TutorialStep = 1, -- see Balance.TutorialDone; 1 for new players
+		RedeemedCodes = {}, -- CODE -> true (Config.Codes)
 	}
 end
 
@@ -138,6 +141,7 @@ local function setAttributes(player: Player, data: { [string]: any })
 	player:SetAttribute("Title", if title then title.name else "")
 	player:SetAttribute("TitleRarity", if title then title.rarity else "")
 	player:SetAttribute("Trail", data.Trail)
+	player:SetAttribute("TutorialStep", if Config.Balance.TutorialEnabled then data.TutorialStep else Config.Balance.TutorialDone)
 	if stats then
 		player:SetAttribute("PerClick", stats.perClick)
 	end
@@ -298,6 +302,13 @@ local function sanitize(data: { [string]: any })
 		end
 	end
 	data.EquippedArtifacts = arts
+	-- Pets already owned count as seen. Players who already played skip the tutorial.
+	for _, pet in data.Pets do
+		data.PetsSeen[pet.Id] = true
+	end
+	if data.TutorialStep < Config.Balance.TutorialDone and (data.Rebirths > 0 or data.TitleRolls > 0 or data.TotalClicks > 200) then
+		data.TutorialStep = Config.Balance.TutorialDone
+	end
 	if data.Title ~= "" and not (Config.Titles.ById[data.Title] and data.Titles[data.Title]) then
 		data.Title = ""
 	end

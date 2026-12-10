@@ -1,31 +1,85 @@
 --!nonstrict
--- World look and in-world displays:
+-- World look and in-world labels (all built on the client, in the LihFolk
+-- Ink and Candy style, from the map's tags and attributes):
 --   * lighting tint per world
---   * training dummies show locked / unlocked for YOUR rebirths
---   * global leaderboard boards in each hub
+--   * training pads: multiplier, rebirths needed, locked / unlocked for YOU
+--   * egg pads, checkpoint reward pads, warp pad, portal, world gate
+--   * egg models bob slowly on their pads (off under Reduced Motion)
+--   * global leaderboard boards
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Game = ReplicatedStorage:WaitForChild("Game")
 local Config = require(Game:WaitForChild("Config"))
+local Formula = require(Game:WaitForChild("Formula"))
 local Format = require(Game:WaitForChild("Format"))
 local Net = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Net"))
 
-local Kit = require(script.Parent.Parent.UI.Kit)
+local Ui = require(script.Parent.Parent.UI.Ui)
+
+local P = Ui.P
+local Theme = Ui.Theme
 
 local player = Players.LocalPlayer
+local Balance = Config.Balance
 
 local WorldFX = {}
 
-local BOARD_TITLES = { Wins = "Top Wins", Rebirths = "Top Rebirths", Walls = "Most Walls" }
+local BOARD_TITLES = { Wins = "TOP WINS", Rebirths = "TOP REBIRTHS", Walls = "MOST WALLS" }
+local PAD_UNLOCKED = Color3.fromRGB(80, 220, 140)
+local PAD_LOCKED = Color3.fromRGB(110, 104, 150)
+
+---------------------------------------------------------------------------
+-- Labels: a dusk card with an ink outline, a title and an optional line.
+-- Sized in studs, so it shrinks with distance like a real sign.
+---------------------------------------------------------------------------
+type Label = { gui: BillboardGui, title: TextLabel, line: TextLabel?, card: Frame }
+
+local function label(adornee: BasePart, studs: Vector2, offsetY: number, title: string, line: string?, maxDistance: number?): Label
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Label"
+	gui.Size = UDim2.fromScale(studs.X, studs.Y)
+	-- StudsOffsetWorldSpace is applied in the adornee's frame, and pads are
+	-- cylinders lying on their side, so turn "straight up" into that frame.
+	gui.StudsOffsetWorldSpace = adornee.CFrame:VectorToObjectSpace(Vector3.new(0, offsetY, 0))
+	gui.LightInfluence = 0
+	gui.MaxDistance = maxDistance or 140
+	gui.AlwaysOnTop = false
+	gui.Adornee = adornee
+	local card = Ui.new("Frame", { Name = "Card", BackgroundColor3 = Color3.new(1, 1, 1), Size = UDim2.fromScale(1, 1), Parent = gui })
+	Ui.corner(card, UDim.new(0.22, 0))
+	Ui.stroke(card, 3)
+	Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(P.duskRaisedHi, P.dusk), Parent = card })
+	local hasLine = line ~= nil
+	local titleLabel = Ui.text("title", title, {
+		scaled = false,
+		size = if hasLine then UDim2.fromScale(0.9, 0.5) else UDim2.fromScale(0.9, 0.78),
+		position = if hasLine then UDim2.fromScale(0.05, 0.06) else UDim2.fromScale(0.05, 0.11),
+		parent = card,
+	})
+	titleLabel.TextScaled = true
+	local lineLabel: TextLabel? = nil
+	if hasLine then
+		lineLabel = Ui.text("small", line :: string, {
+			color = P.textMid,
+			scaled = false,
+			size = UDim2.fromScale(0.9, 0.36),
+			position = UDim2.fromScale(0.05, 0.56),
+			parent = card,
+		})
+		lineLabel.TextScaled = true
+	end
+	gui.Parent = adornee
+	return { gui = gui, title = titleLabel, line = lineLabel, card = card }
+end
 
 ---------------------------------------------------------------------------
 -- Lighting
 ---------------------------------------------------------------------------
-
 local correction: ColorCorrectionEffect = nil
 local atmosphere: Atmosphere = nil
 
@@ -34,43 +88,111 @@ local function applyWorld()
 	if not world then
 		return
 	end
-	Kit.Tween(correction, { TintColor = Color3.new(1, 1, 1):Lerp(world.accentColor, 0.12) }, 1)
-	Kit.Tween(atmosphere, { Color = world.floorColor:Lerp(Color3.new(1, 1, 1), 0.5), Decay = world.accentColor }, 1)
+	Ui.tween(correction, { TintColor = Color3.new(1, 1, 1):Lerp(world.accentColor, 0.08) }, 1)
+	Ui.tween(atmosphere, { Color = world.floorColor:Lerp(Color3.new(1, 1, 1), 0.55), Decay = world.accentColor:Lerp(Color3.new(1, 1, 1), 0.3) }, 1)
 	local dark = world.id == 3
-	Kit.Tween(Lighting, { ClockTime = if dark then 0 else 14, Brightness = if dark then 1.4 else 2.2 }, 1)
+	Ui.tween(Lighting, { ClockTime = if dark then 0 else 14, Brightness = if dark then 1.4 else 2.4 }, 1)
 end
 
 ---------------------------------------------------------------------------
--- Dummies
+-- Training pads
 ---------------------------------------------------------------------------
+local padLabels: { [BasePart]: Label } = {}
 
-local function paintDummy(model: Model)
+local function paintPad(pad: BasePart)
 	local rebirths = player:GetAttribute("Rebirths") or 0
-	local need = model:GetAttribute("Rebirths") or 0
+	local need = pad:GetAttribute("Rebirths") or 0
 	local unlocked = rebirths >= need
-	local pad = model:FindFirstChild("DummyPad")
-	if pad and pad:IsA("BasePart") then
-		pad.Color = if unlocked then Color3.fromRGB(90, 255, 140) else Color3.fromRGB(110, 110, 120)
-	end
-	local body = model:FindFirstChild("Body")
-	local gui = body and body:FindFirstChild("DummyLabel")
-	local line = gui and gui:FindFirstChild("Line3")
-	if line then
-		line.Text = if unlocked then "UNLOCKED - click here!" else `Locked: {need} Rebirths`
-		line.TextColor3 = if unlocked then Color3.fromRGB(120, 255, 150) else Color3.fromRGB(255, 120, 120)
+	pad.Color = if unlocked then PAD_UNLOCKED else PAD_LOCKED
+	local l = padLabels[pad]
+	if l and l.line then
+		l.line.Text = if unlocked then "UNLOCKED · CLICK HERE" else `LOCKED · {need} REBIRTHS`
+		l.line.TextColor3 = if unlocked then P.positive else P.negative
 	end
 end
 
-local function paintAllDummies()
-	for _, model in CollectionService:GetTagged("TrainingDummy") do
-		paintDummy(model)
+local function setupPad(pad: Instance)
+	if not pad:IsA("BasePart") or padLabels[pad] then
+		return
+	end
+	local mult = pad:GetAttribute("Multiplier") or 1
+	padLabels[pad] = label(pad, Vector2.new(12, 4.2), 5, `x{Format.Number(mult)} AURA`, "", 110)
+	paintPad(pad)
+	-- StreamingEnabled removes far pads; the tag watcher sets them up again.
+	pad.AncestryChanged:Connect(function()
+		if not pad:IsDescendantOf(workspace) then
+			padLabels[pad] = nil
+		end
+	end)
+end
+
+local function paintAllPads()
+	for pad in padLabels do
+		paintPad(pad)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Other markers
+---------------------------------------------------------------------------
+local function setupEgg(pad: Instance)
+	if not pad:IsA("BasePart") or pad:FindFirstChild("Label") then
+		return
+	end
+	local egg = Config.Pets.EggsById[pad:GetAttribute("Egg") or ""]
+	if egg then
+		-- Above the egg model when there is one (EggHeight is set by MapBuilder).
+		local eggHeight = pad:GetAttribute("EggHeight")
+		local offset = if typeof(eggHeight) == "number" then eggHeight + 2.8 else 5
+		local l = label(pad, Vector2.new(10, 3.8), offset, egg.name, `{Format.Number(egg.price)} WINS`, 90)
+		if l.line then
+			l.line.TextColor3 = P.wins
+		end
+	end
+end
+
+local function setupRoom(pad: Instance)
+	if not pad:IsA("BasePart") or pad:FindFirstChild("Label") then
+		return
+	end
+	local world, wall = pad:GetAttribute("World"), pad:GetAttribute("Wall")
+	if type(world) ~= "number" or type(wall) ~= "number" then
+		return
+	end
+	local l = label(pad, Vector2.new(13, 4.4), 6, `CHECKPOINT {wall}`, `STEP HERE: +{Format.Number(Formula.RoomWins(world, wall))} WINS`, 160)
+	if l.line then
+		l.line.TextColor3 = P.wins
+	end
+end
+
+local function setupWarp(pad: Instance)
+	if pad:IsA("BasePart") and not pad:FindFirstChild("Label") then
+		label(pad, Vector2.new(11, 3.8), 5, "WARP", "TO YOUR FURTHEST CHECKPOINT", 90)
+	end
+end
+
+local function setupPortal(portal: Instance)
+	if not portal:IsA("BasePart") or portal:FindFirstChild("Label") then
+		return
+	end
+	local world = portal:GetAttribute("World") or 1
+	local nextWorld = Config.Worlds[world + 1]
+	label(portal, Vector2.new(18, 5), 16, if nextWorld then `TO {string.upper(nextWorld.name)}` else "MORE WORLDS SOON", `NEEDS ALL {Balance.WallsPerWorld} WALLS`, 220)
+end
+
+local function setupGate(gate: Instance)
+	if not gate:IsA("BasePart") or gate:FindFirstChild("Label") then
+		return
+	end
+	local world = Config.Worlds[gate:GetAttribute("World") or 1]
+	if world then
+		label(gate, Vector2.new(22, 6), 7, string.upper(world.name), "BREAK THE WALLS AHEAD!", 260)
 	end
 end
 
 ---------------------------------------------------------------------------
 -- Leaderboards
 ---------------------------------------------------------------------------
-
 local boardRows: { [string]: { any } } = {}
 
 local function drawBoard(part: BasePart)
@@ -89,20 +211,30 @@ local function drawBoard(part: BasePart)
 		gui.MaxDistance = 140
 		gui.Parent = part
 	end
-	Kit.Clear(gui)
-	Kit.Label({ Parent = gui, Text = BOARD_TITLES[boardId] or boardId, TextColor3 = Kit.Colors.Wins, Size = UDim2.new(1, 0, 0.1, 0), MaxTextSize = 80 })
+	Ui.clear(gui)
+	local header = Ui.new("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), Size = UDim2.new(0.92, 0, 0.1, 0), Position = UDim2.fromScale(0.04, 0.02), Parent = gui })
+	Ui.corner(header, UDim.new(0.3, 0))
+	Ui.stroke(header, 6)
+	Ui.new("UIGradient", { Rotation = 90, Color = Theme.faceSequence(Theme.Roles.premium), Parent = header })
+	local title = Ui.text("display", BOARD_TITLES[boardId] or boardId, { size = UDim2.fromScale(1, 0.9), position = UDim2.fromScale(0, 0.05), parent = header })
+	title.TextScaled = true
+	local stroke = title:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Thickness = 8
+	end
 	local rows = boardRows[boardId] or {}
 	if #rows == 0 then
-		Kit.Label({ Parent = gui, Text = "Loading...", TextColor3 = Kit.Colors.Muted, Position = UDim2.fromScale(0, 0.12), Size = UDim2.new(1, 0, 0.06, 0), MaxTextSize = 50 })
+		local loading = Ui.text("title", "Loading...", { color = P.textLow, position = UDim2.fromScale(0, 0.16), size = UDim2.new(1, 0, 0.06, 0), parent = gui })
+		loading.TextScaled = true
 	end
 	for i = 1, math.min(10, #rows) do
 		local row = rows[i]
-		local y = 0.12 + (i - 1) * 0.087
-		local color = if i == 1 then Kit.Colors.Wins elseif i <= 3 then Color3.fromRGB(220, 220, 240) else Kit.Colors.Text
-		local name = Kit.Label({ Parent = gui, Text = `#{row.rank}  {row.displayName}`, TextColor3 = color, Position = UDim2.fromScale(0.04, y), Size = UDim2.fromScale(0.62, 0.075), MaxTextSize = 50 })
-		name.TextXAlignment = Enum.TextXAlignment.Left
-		local value = Kit.Label({ Parent = gui, Text = Format.Number(row.value), TextColor3 = color, Position = UDim2.fromScale(0.66, y), Size = UDim2.fromScale(0.3, 0.075), MaxTextSize = 50 })
-		value.TextXAlignment = Enum.TextXAlignment.Right
+		local y = 0.15 + (i - 1) * 0.084
+		local color = if i == 1 then P.gold elseif i <= 3 then P.textHi else P.textMid
+		local name = Ui.text("title", `#{row.rank}  {row.displayName}`, { color = color, align = Enum.TextXAlignment.Left, position = UDim2.fromScale(0.06, y), size = UDim2.fromScale(0.6, 0.07), parent = gui })
+		name.TextScaled = true
+		local value = Ui.text("number", Format.Number(row.value), { color = color, align = Enum.TextXAlignment.Right, position = UDim2.fromScale(0.64, y), size = UDim2.fromScale(0.3, 0.07), parent = gui })
+		value.TextScaled = true
 	end
 end
 
@@ -115,26 +247,82 @@ local function drawBoards(boardId: string?)
 end
 
 ---------------------------------------------------------------------------
+-- Egg bob: a slow, smooth sine float. Client-only and visual: the server copy
+-- (collision) stays put. Each egg gets its own phase so they don't move in step.
+---------------------------------------------------------------------------
+local BOB_HEIGHT = 0.3 -- studs above and below the rest position
+local BOB_PERIOD = 4 -- seconds for one full up-and-down
+local BOB_RANGE = 200 -- only animate eggs this close to the camera
+
+local bobbing: { [BasePart]: { base: CFrame, phase: number } } = {}
+
+local function setupEggModel(part: Instance)
+	if not part:IsA("BasePart") or bobbing[part] then
+		return
+	end
+	bobbing[part] = { base = part.CFrame, phase = (part.Position.X * 0.37) % (2 * math.pi) }
+	part.AncestryChanged:Connect(function()
+		if not part:IsDescendantOf(workspace) then
+			bobbing[part] = nil
+		end
+	end)
+end
+
+local function stepBob()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local still = Theme.isReducedMotion()
+	local t = os.clock() * (2 * math.pi / BOB_PERIOD)
+	local eye = camera.CFrame.Position
+	for part, info in bobbing do
+		if still then
+			if part.CFrame ~= info.base then
+				part.CFrame = info.base
+			end
+		elseif (info.base.Position - eye).Magnitude < BOB_RANGE then
+			part.CFrame = info.base + Vector3.new(0, math.sin(t + info.phase) * BOB_HEIGHT, 0)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+
+local function watchTag(tag: string, setup: (Instance) -> ())
+	for _, inst in CollectionService:GetTagged(tag) do
+		task.spawn(setup, inst)
+	end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(setup)
+end
 
 function WorldFX.Mount()
 	correction = Lighting:FindFirstChild("WorldTint") or Instance.new("ColorCorrectionEffect")
 	correction.Name = "WorldTint"
+	correction.Saturation = 0.05
 	correction.Parent = Lighting
 	atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
-	atmosphere.Density = 0.3
+	atmosphere.Density = 0.28
+	atmosphere.Haze = 1
 	atmosphere.Parent = Lighting
 	applyWorld()
 	player:GetAttributeChangedSignal("World"):Connect(applyWorld)
 
-	paintAllDummies()
-	player:GetAttributeChangedSignal("Rebirths"):Connect(paintAllDummies)
-	CollectionService:GetInstanceAddedSignal("TrainingDummy"):Connect(paintDummy)
+	watchTag("TrainingPad", setupPad)
+	watchTag("EggStand", setupEgg)
+	watchTag("EggModel", setupEggModel)
+	RunService.RenderStepped:Connect(stepBob)
+	watchTag("RoomPlatform", setupRoom)
+	watchTag("WarpPad", setupWarp)
+	watchTag("WorldPortal", setupPortal)
+	watchTag("WorldGate", setupGate)
+	player:GetAttributeChangedSignal("Rebirths"):Connect(paintAllPads)
 
 	Net.On("Leaderboard.Updated", function(boardId: string, rows: { any })
 		boardRows[boardId] = rows
 		drawBoards(boardId)
 	end)
-	CollectionService:GetInstanceAddedSignal("LeaderboardBoard"):Connect(function(part)
+	watchTag("LeaderboardBoard", function(part)
 		if part:IsA("BasePart") then
 			drawBoard(part)
 		end

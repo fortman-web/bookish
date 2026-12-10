@@ -85,6 +85,15 @@ local function humanoidOf(player: Player): Humanoid?
 	return if character then character:FindFirstChildOfClass("Humanoid") else nil
 end
 
+-- StreamingEnabled is on: before a long jump, ask for the destination to
+-- stream in for this player (yields up to 2 s, best effort). Call it BEFORE
+-- changing run state (or the Heartbeat anti-skip may move them mid-wait) and
+-- never from the Heartbeat step. Without it, the place's
+-- PauseOutsideLoadedArea mode still holds the player until the area loads.
+local function preload(player: Player, position: Vector3)
+	pcall(player.RequestStreamAroundAsync, player, position, 2)
+end
+
 local function teleport(player: Player, position: Vector3)
 	local character = player.Character
 	if character then
@@ -145,6 +154,10 @@ function Runs.Start(player: Player, world: number, checkpoint: number): Net.Resu
 	if checkpoint % Balance.RoomEvery ~= 0 or checkpoint < 0 or checkpoint > (data.MaxWall[world] or 0) or checkpoint >= Balance.WallsPerWorld then
 		return Net.fail("CheckpointLocked")
 	end
+	preload(player, Formula.CheckpointPosition(world, checkpoint))
+	if not player.Parent then
+		return Net.fail("NotReady")
+	end
 	local run = runs[player]
 	if run then
 		endBoss(player, run, "left")
@@ -166,6 +179,10 @@ function Runs.Travel(player: Player, world: number): Net.Result
 	end
 	if world < 1 or world > data.MaxWorld then
 		return Net.fail("WorldLocked")
+	end
+	preload(player, Formula.SpawnPosition(world))
+	if not player.Parent then
+		return Net.fail("NotReady")
 	end
 	local run = runs[player]
 	if run then
@@ -542,7 +559,10 @@ function Runs.Init()
 		newRun(player, world, 0)
 		local root = character:WaitForChild("HumanoidRootPart", 10)
 		if root and player.Character == character then
-			teleport(player, Formula.SpawnPosition(world))
+			preload(player, Formula.SpawnPosition(world))
+			if player.Character == character then
+				teleport(player, Formula.SpawnPosition(world))
+			end
 		end
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		if humanoid then

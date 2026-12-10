@@ -1,21 +1,28 @@
 --!nonstrict
--- Toast notifications (bottom-centre stack) and the result-code messages.
+-- Toasts (Stud UI notice bars under the HUD top bar) and announcements (big
+-- stroked text, upper centre). Each toast kind has a colour and a glyph (i,
+-- tick, !, star), so it never depends on colour alone. Also maps server result
+-- codes to friendly messages.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Kit = require(script.Parent.Kit)
+local Ui = require(script.Parent.Ui)
+local Stud = require(script.Parent.Stud)
 local Format = require(ReplicatedStorage:WaitForChild("Game"):WaitForChild("Format"))
+
+local Theme = Ui.Theme
+local P = Ui.P
 
 local Toast = {}
 
-local holder: Frame? = nil
 local announceHolder: Frame? = nil
 
-local KIND_COLOR = {
-	info = Kit.Colors.Blue,
-	good = Kit.Colors.Good,
-	bad = Kit.Colors.Bad,
-	rare = Kit.Colors.Pink,
+local KINDS = {
+	info = { notice = "dark", glyph = "i" },
+	good = { notice = "green", glyph = "\u{2713}" },
+	bad = { notice = "red", glyph = "!" },
+	rare = { notice = "purple", glyph = "\u{2605}" },
 }
 
 -- Friendly text for server result codes.
@@ -65,6 +72,15 @@ local MESSAGES: { [string]: (any) -> string } = {
 	NotAvailable = function()
 		return "Coming soon!"
 	end,
+	Restricted = function()
+		return "This item is not available for your account."
+	end,
+	InvalidCode = function()
+		return "That code does not exist or has expired."
+	end,
+	CodeUsed = function()
+		return "You already redeemed that code."
+	end,
 	AlreadyOwned = function()
 		return "You already own this."
 	end,
@@ -79,100 +95,60 @@ local MESSAGES: { [string]: (any) -> string } = {
 	end,
 }
 
-function Toast.Mount(screenGui: ScreenGui)
-	holder = Kit.new("Frame", {
+function Toast.Mount()
+	Stud.start()
+	local gui = Ui.new("ScreenGui", {
 		Name = "Toasts",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -110),
-		Size = UDim2.fromOffset(520, 260),
-		ZIndex = 20,
-		Parent = screenGui,
-	}, {
-		Kit.new("UIListLayout", {
-			VerticalAlignment = Enum.VerticalAlignment.Bottom,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			Padding = UDim.new(0, 6),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		}),
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		DisplayOrder = 60,
+		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 	})
-	announceHolder = Kit.new("Frame", {
+	announceHolder = Ui.new("Frame", {
 		Name = "Announcements",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 120),
-		Size = UDim2.fromOffset(700, 120),
-		ZIndex = 20,
-		Parent = screenGui,
+		Position = UDim2.new(0.5, 0, 0.3, 0),
+		Size = UDim2.fromOffset(760, 140),
+		Parent = gui,
 	}, {
-		Kit.new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 4) }),
+		Ui.new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
+	local scale = Ui.new("UIScale", { Parent = announceHolder })
+	Stud.onScale(function(value: number)
+		scale.Scale = value
+	end)
 end
 
 local order = 0
 
+-- Toasts are Stud UI notice bars under the top bar (max 3, newest on top).
+-- Each kind has its own colour and a leading glyph, so it never relies on colour alone.
 function Toast.Show(text: string, kind: string?)
-	if not holder then
-		return
-	end
-	order += 1
-	local color = KIND_COLOR[kind or "info"] or Kit.Colors.Blue
-	local frame = Kit.new("Frame", {
-		BackgroundColor3 = color,
-		Size = UDim2.fromOffset(500, 44),
-		LayoutOrder = order,
-		ZIndex = 20,
-		Parent = holder,
-	}, { Kit.Corner(12), Kit.Stroke(3), Kit.Gradient(Kit.Lighten(color, 0.1), Kit.Darken(color, 0.15)) })
-	Kit.Label({ Parent = frame, Text = text, Size = UDim2.new(1, -16, 1, -8), Position = UDim2.fromOffset(8, 4), ZIndex = 21, MaxTextSize = 24 })
-	Kit.Pop(frame)
+	local spec = KINDS[kind or "info"] or KINDS.info
+	Stud.start().Controller.notify(`{spec.glyph}  {text}`, spec.notice, if kind == "rare" then 5 else 3.2)
 	if kind == "rare" then
-		Kit.Sound("Rare", 0.7)
+		Ui.sound("Rare", 0.7)
 	elseif kind == "good" then
-		Kit.Sound("Reward", 0.5)
+		Ui.sound("Reward", 0.5)
 	elseif kind == "bad" then
-		Kit.Sound("Error", 0.4)
+		Ui.sound("Error", 0.4)
 	end
-	-- Keep at most 4 on screen.
-	local count = 0
-	for _, child in holder:GetChildren() do
-		if child:IsA("Frame") then
-			count += 1
-		end
-	end
-	if count > 4 then
-		local oldest, oldestOrder = nil, math.huge
-		for _, child in holder:GetChildren() do
-			if child:IsA("Frame") and child.LayoutOrder < oldestOrder then
-				oldest, oldestOrder = child, child.LayoutOrder
-			end
-		end
-		if oldest then
-			oldest:Destroy()
-		end
-	end
-	task.delay(if kind == "rare" then 5 else 3, function()
-		if frame.Parent then
-			Kit.Tween(frame, { BackgroundTransparency = 1 }, 0.3)
-			task.wait(0.3)
-			frame:Destroy()
-		end
-	end)
 end
 
 function Toast.Announce(text: string, color: Color3?)
-	if not announceHolder then
+	local stack = announceHolder
+	if not stack then
 		return
 	end
-	local label = Kit.Label({
-		Parent = announceHolder,
-		Text = text,
-		TextColor3 = color or Kit.Colors.Wins,
-		Size = UDim2.new(1, 0, 0, 34),
-		MaxTextSize = 30,
-		StrokeThickness = 2.5,
+	order += 1
+	local label = Stud.C.Text("title", text, {
+		color = color or Stud.Theme.Palette.gold,
+		size = UDim2.new(1, 0, 0, 46),
+		order = order,
+		parent = stack,
 	})
-	Kit.Pop(label)
 	task.delay(6, function()
 		label:Destroy()
 	end)

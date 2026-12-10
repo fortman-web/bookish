@@ -1,0 +1,13 @@
+{
+ "name": "Blossom",
+ "voxels": 5016,
+ "faces": 2602,
+ "tris": 5204,
+ "colours": 27,
+ "atlas": 256,
+ "size_studs": [
+  5.65,
+  5.92,
+  9.42
+ ]
+}

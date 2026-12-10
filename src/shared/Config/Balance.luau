@@ -38,9 +38,11 @@ Balance.BossRoomMultiplier = 3 -- the room after a boss pays x3
 Balance.BossKillMultiplier = 9 -- defeating a boss pays x9 the room reward (3 x the boss room)
 
 -- Clicking ----------------------------------------------------------------
-Balance.MaxClicksPerSecond = 12 -- server accepts at most this many clicks per second
-Balance.AutoClicksPerSecond = 8
-Balance.PassiveTicksPerSecond = 1 -- "+1 every second": one free click per second (no dummy bonus)
+Balance.MaxClicksPerSecond = 12 -- server accepts at most this many manual clicks per second
+-- Aura only comes from clicks: manual clicks or an active Auto Clicker. There
+-- is no passive Aura income.
+Balance.FreeAutoClicksPerSecond = 5 -- free Auto Clicker (group members)
+Balance.OPAutoClicksPerSecond = 15 -- OP Auto Clicker game pass: 3x the free one
 
 -- Rebirth -----------------------------------------------------------------
 -- Aura needed for the next rebirth = RebirthBase x RebirthGrowth^rebirths.
@@ -118,8 +120,17 @@ Balance.BoostKinds = {
 }
 Balance.MaxBoostSeconds = 6 * 3600
 
+-- Tutorial ------------------------------------------------------------------------
+-- Steps: 1 click for Aura, 2 break a wall, 3 open Titles, 4 roll (free, gives
+-- Titles.Starter, a 1-in-1,000 title), 5 done.
+-- Off for now: no hints, no tutorial roll. Set true to bring it back (the
+-- data field, server service and client hints are all kept).
+Balance.TutorialEnabled = false
+Balance.TutorialClicks = 15 -- clicks to finish step 1
+Balance.TutorialDone = 5
+
 -- Group perk ------------------------------------------------------------------
--- Auto Clicker unlocks for members of this Roblox group (community).
+-- The free Auto Clicker unlocks for members of this Roblox group (community).
 -- 0 = not set: allowed in Studio only, refused in live servers.
 Balance.GroupId = 0
 

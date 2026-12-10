@@ -135,6 +135,29 @@ local eggs: { Egg } = {
 	} },
 }
 
+-- Robux egg (shop "Featured"). Bought with Robux, so it is a paid random
+-- item: every chance is shown before purchase, egg luck never applies to it,
+-- and players whose PolicyService policy restricts paid random items cannot
+-- buy it (enforced on the server in Monetization). Not placed in the world.
+local paidPets: { Pet } = {
+	{ id = "StarPup", name = "Star Pup", rarity = "Rare", aura = 50, color = rgb(255, 230, 120) },
+	{ id = "GlimmerCat", name = "Glimmer Cat", rarity = "Epic", aura = 80, color = rgb(180, 140, 255) },
+	{ id = "NovaBunny", name = "Nova Bunny", rarity = "Epic", aura = 120, color = rgb(255, 160, 220) },
+	{ id = "SolarLion", name = "Solar Lion", rarity = "Legendary", aura = 200, color = rgb(255, 170, 40) },
+	{ id = "AstralKoi", name = "Astral Koi", rarity = "Legendary", aura = 400, color = rgb(120, 200, 255) },
+	{ id = "CelestialWyvern", name = "Celestial Wyvern", rarity = "Mythical", aura = 1000, color = rgb(255, 240, 200) },
+}
+for _, p in paidPets do
+	table.insert(pets, p)
+end
+
+local paidEggs: { Egg } = {
+	{ id = "CelestialEgg", name = "Celestial Egg", world = 0, price = 0, color = rgb(255, 200, 90), contents = {
+		{ pet = "StarPup", chance = 38 }, { pet = "GlimmerCat", chance = 30 }, { pet = "NovaBunny", chance = 18 },
+		{ pet = "SolarLion", chance = 9 }, { pet = "AstralKoi", chance = 4 }, { pet = "CelestialWyvern", chance = 1 },
+	} },
+}
+
 local petsById: { [string]: Pet } = {}
 for _, p in pets do
 	assert(petsById[p.id] == nil, "duplicate pet " .. p.id)
@@ -150,11 +173,23 @@ for _, e in eggs do
 	assert(math.abs(total - 100) < 1e-6, `egg {e.id}: chances add up to {total}, not 100`)
 	eggsById[e.id] = e
 end
+local paidEggsById: { [string]: Egg } = {}
+for _, e in paidEggs do
+	local total = 0
+	for _, entry in e.contents do
+		assert(petsById[entry.pet], `egg {e.id}: unknown pet {entry.pet}`)
+		total += entry.chance
+	end
+	assert(math.abs(total - 100) < 1e-6, `egg {e.id}: chances add up to {total}, not 100`)
+	paidEggsById[e.id] = e
+end
 
 return table.freeze({
 	Pets = pets,
 	PetsById = petsById,
 	Eggs = eggs,
+	PaidEggs = paidEggs,
+	PaidEggsById = paidEggsById,
 	EggsById = eggsById,
 	BaseEquipSlots = 4,
 	EquipSlotsPass = 2, -- extra slots from the game pass

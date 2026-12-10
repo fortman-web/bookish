@@ -1,54 +1,40 @@
 --!nonstrict
--- Client bootstrap: builds the UI and starts every controller.
+-- Client bootstrap: LihFolk UI (menus, HUD, toasts) and the world controllers.
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Net"))
 
 local Client = script.Parent
 local Store = require(Client.Store)
-local Kit = require(Client.UI.Kit)
-local Windows = require(Client.UI.Windows)
+local Settings = require(Client.Settings)
+local Menus = require(Client.UI.Menus)
 local Toast = require(Client.UI.Toast)
 local Hud = require(Client.UI.Hud)
 local Panels = Client.UI.Panels
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-
--- Main UI (scaled to the screen by the HUD).
-local screenGui = Kit.new("ScreenGui", {
-	Name = "GameUI",
-	ResetOnSpawn = false,
-	IgnoreGuiInset = false,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	Parent = playerGui,
-})
--- Click pop text lives in an unscaled layer so it lines up with the cursor.
-local clickLayer = Kit.new("ScreenGui", {
-	Name = "ClickLayer",
-	ResetOnSpawn = false,
-	IgnoreGuiInset = false,
-	DisplayOrder = 5,
-	Parent = playerGui,
-})
-
 Store.Start()
-Windows.Mount(screenGui)
-Toast.Mount(screenGui)
-Hud.Mount(screenGui)
+Menus.Start()
+Toast.Mount()
 
-require(Panels.Progress).Register()
-require(Panels.Pets).Register(screenGui)
+-- Launch order: left grid (two columns), then the right column.
+require(Panels.Heroes).Register()
+require(Panels.Pets).Register()
+require(Panels.Upgrades).Register()
 require(Panels.Titles).Register()
-require(Panels.Inventory).Register()
+require(Panels.Items).Register()
 require(Panels.Worlds).Register()
-require(Panels.Rewards).Register()
+require(Panels.Rebirth).Register()
+require(Panels.SettingsPanel).Register()
 require(Panels.Shop).Register()
+require(Panels.Rewards).Register()
 
-require(Client.Controllers.Input).Mount(clickLayer)
-require(Client.Controllers.Walls).Mount(screenGui)
+Hud.Mount()
+require(Client.UI.Tutorial).Mount()
+Settings.Start()
+
+require(Client.Controllers.Input).Mount()
+require(Client.Controllers.Walls).Mount()
 require(Client.Controllers.Followers).Mount()
 require(Client.Controllers.Nametags).Mount()
 require(Client.Controllers.WorldFX).Mount()
@@ -57,7 +43,9 @@ Net.On("Notify", function(text: string, kind: string, extra: any)
 	Toast.Show(text, kind)
 	if extra and extra.openDaily then
 		task.delay(1.5, function()
-			Windows.Open("Daily")
+			if not Menus.IsOpen("Daily") then
+				Menus.Open("Daily")
+			end
 		end)
 	end
 end)
@@ -67,5 +55,5 @@ end)
 
 task.spawn(function()
 	Store.WaitReady()
-	Toast.Show("Click anywhere to gain Aura. Your heroes break walls for you!", "info")
+	Toast.Show("Click anywhere to gain Aura. Walk into the lane to break walls!", "info")
 end)

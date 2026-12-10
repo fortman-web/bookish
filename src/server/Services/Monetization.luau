@@ -8,14 +8,18 @@
 --     same save as the grant, so a receipt is granted exactly once.
 -- Ids of 0 are placeholders: never prompted, never granted.
 
+local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
+local PolicyService = game:GetService("PolicyService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Game = ReplicatedStorage:WaitForChild("Game")
 local Config = require(Game:WaitForChild("Config")) :: any
 local Net = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Net"))
+local Odds = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Odds"))
+local Formula = require(Game:WaitForChild("Formula"))
 local Server = ServerScriptService:WaitForChild("Server")
 local PlayerData = require(Server:WaitForChild("LihFolk"):WaitForChild("PlayerData"))
 local GameData = require(Server.Services.GameData)
@@ -28,6 +32,51 @@ local Monetization = {}
 local owned: { [Player]: { [string]: boolean } } = {}
 local passKeyById: { [number]: string } = {}
 local productKeyById: { [number]: string } = {}
+local restricted: { [Player]: boolean } = {}
+local hatchPush = nil
+local rng = Random.new()
+
+-- Paid random items (the Robux egg) are refused for players whose policy
+-- restricts them. A failed lookup counts as restricted and is not cached.
+local function paidRandomRestrictedAsync(player: Player): boolean
+	local cached = restricted[player]
+	if cached ~= nil then
+		return cached
+	end
+	local ok, info = pcall(PolicyService.GetPolicyInfoForPlayerAsync, PolicyService, player)
+	if not ok or type(info) ~= "table" then
+		return true
+	end
+	local value = info.ArePaidRandomItemsRestricted == true
+	restricted[player] = value
+	return value
+end
+
+-- Hatches a Robux egg into the profile (inside the purchase save). Odds are
+-- the shown ones: no egg luck. Pets go into free equip slots like a normal hatch.
+local function hatchPaidEgg(player: Player, data: { [string]: any }, eggId: string, count: number, results: { any })
+	local finals = Odds.Flatten(Formula.EggTiers(eggId))
+	local stats = GameData.Stats(player)
+	local slots = if stats then stats.equipSlots else 0
+	local equipped = 0
+	for _, pet in data.Pets do
+		if pet.E then
+			equipped += 1
+		end
+	end
+	for _ = 1, count do
+		local pick = Odds.Pick(finals, rng)
+		local uid = HttpService:GenerateGUID(false)
+		local equip = equipped < slots
+		if equip then
+			equipped += 1
+		end
+		data.Pets[uid] = { Id = pick.id, E = equip }
+		data.PetsSeen[pick.id] = true
+		table.insert(results, { uid = uid, id = pick.id })
+	end
+	data.Hatches += count
+end
 
 local function checkPassAsync(player: Player, passId: number): boolean?
 	for attempt = 1, 3 do
@@ -86,12 +135,16 @@ function Monetization.Owns(player: Player, key: string): boolean
 	return passes ~= nil and passes[key] == true
 end
 
-local function grantProduct(player: Player, key: string): (PlayerData.Profile) -> boolean
+local function grantProduct(player: Player, key: string, results: { any }): (PlayerData.Profile) -> boolean
 	local product = Shop.ProductByKey[key]
 	return function(profile: PlayerData.Profile): boolean
 		local data = profile.Data.Game
-		if product.boost then
+		table.clear(results)
+		if product.boost and product.seconds then
 			GameData.AddBoost(data, product.boost, product.seconds)
+		end
+		if product.egg and product.count then
+			hatchPaidEgg(player, data, product.egg, product.count, results)
 		end
 		return true
 	end
@@ -117,10 +170,15 @@ local function processReceipt(receipt: { [string]: any }): Enum.ProductPurchaseD
 		Robux = tonumber(receipt.CurrencySpent) or 0,
 		Time = os.time(),
 	}
-	local result = PlayerData.ProcessPurchaseAsync(player, entry, grantProduct(player, key))
+	local results = {}
+	local result = PlayerData.ProcessPurchaseAsync(player, entry, grantProduct(player, key, results))
 	if result == "granted" or result == "duplicate" then
 		if result == "granted" then
-			GameData.Refresh(player)
+			GameData.Changed(player, true)
+			local product = Shop.ProductByKey[key]
+			if product.egg and #results > 0 and hatchPush then
+				hatchPush:Fire(player, product.egg, results) -- client plays the hatch reveal
+			end
 		end
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
@@ -144,7 +202,9 @@ function Monetization.Init()
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		owned[player] = nil
+		restricted[player] = nil
 	end)
+	hatchPush = Net.Push("PaidHatch")
 
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, purchased: boolean)
 		local key = passKeyById[passId]
@@ -182,6 +242,15 @@ function Monetization.Init()
 			end
 			if not GameData.Get(player) then
 				return Net.fail("NotReady")
+			end
+			if product.egg then
+				local ends = Shop.Featured.endsAt
+				if ends > 0 and os.time() >= ends then
+					return Net.fail("NotAvailable")
+				end
+				if paidRandomRestrictedAsync(player) then
+					return Net.fail("Restricted")
+				end
 			end
 			MarketplaceService:PromptProductPurchase(player, product.id)
 			return Net.ok()
