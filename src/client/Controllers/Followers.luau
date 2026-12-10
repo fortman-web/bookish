@@ -4,19 +4,19 @@
 -- collides; damage is decided on the server. The local hero lunges at the
 -- wall on each hit the server reports.
 --
--- Real art: Models in ReplicatedStorage/Assets/Characters/<id> and
--- ReplicatedStorage/Assets/Pets/<id> (with a PrimaryPart) replace the
--- generated stand-ins automatically.
+-- There are NO generated stand-ins: heroes and pets appear only once their
+-- models exist in ReplicatedStorage/Assets/Characters/<id> and
+-- ReplicatedStorage/Assets/Pets/<id> (each Model needs a PrimaryPart).
+-- Until then this controller tracks state and draws nothing.
+-- The "Hide other players' followers" setting hides everyone else's.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Game = ReplicatedStorage:WaitForChild("Game")
-local Config = require(Game:WaitForChild("Config"))
-
 local Walls = require(script.Parent.Walls)
+local Settings = require(script.Parent.Parent.Settings)
 
 local localPlayer = Players.LocalPlayer
 
@@ -25,11 +25,6 @@ local Followers = {}
 local CULL_DISTANCE = 220
 local SNAP_DISTANCE = 60
 local SMOOTHING = 10
-
-local characterById = {}
-for _, c in Config.Characters do
-	characterById[c.id] = c
-end
 
 type Entry = {
 	hero: Model?,
@@ -63,81 +58,12 @@ local function asset(kind: string, id: string): Model?
 	return nil
 end
 
-local function basePart(model: Model, name: string, size: Vector3, offset: CFrame, color: Color3, shape: Enum.PartType?, material: Enum.Material?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Size = size
-	p.Color = color
-	p.Material = material or Enum.Material.SmoothPlastic
-	if shape then
-		p.Shape = shape
-	end
-	p:SetAttribute("Offset", offset)
-	p.Parent = model
-	return p
+local function makeHero(id: string): Model?
+	return asset("Characters", id)
 end
 
--- Stand-in hero: chunky anime-style figure with a glowing aura.
-local function makeHero(id: string): Model
-	local custom = asset("Characters", id)
-	if custom then
-		return custom
-	end
-	local def = characterById[id] or Config.Characters[1]
-	local s = def.scale
-	local model = Instance.new("Model")
-	model.Name = id
-	local root = basePart(model, "Root", Vector3.new(2, 2, 1) * s, CFrame.new(), def.primary)
-	basePart(model, "Legs", Vector3.new(1.8, 2, 1) * s, CFrame.new(0, -2 * s, 0), def.secondary)
-	basePart(model, "Head", Vector3.new(1.6, 1.6, 1.6) * s, CFrame.new(0, 1.8 * s, 0), Color3.fromRGB(255, 220, 190), Enum.PartType.Ball)
-	basePart(model, "Hair", Vector3.new(1.8, 0.9, 1.8) * s, CFrame.new(0, 2.4 * s, 0.1), def.primary:Lerp(Color3.new(0, 0, 0), 0.3), nil, Enum.Material.SmoothPlastic)
-	basePart(model, "Scarf", Vector3.new(2.1, 0.4, 1.1) * s, CFrame.new(0, 0.8 * s, 0), def.auraColor, nil, Enum.Material.Neon)
-	basePart(model, "Blade", Vector3.new(0.3, 0.3, 3.2) * s, CFrame.new(1.3 * s, 0, -1.2 * s), Color3.fromRGB(230, 230, 240), nil, Enum.Material.Metal)
-	local aura = Instance.new("ParticleEmitter")
-	aura.Color = ColorSequence.new(def.auraColor)
-	aura.LightEmission = 1
-	aura.Rate = 12
-	aura.Lifetime = NumberRange.new(0.5, 1)
-	aura.Speed = NumberRange.new(1, 3)
-	aura.Size = NumberSequence.new(1.2 * s, 0)
-	aura.Transparency = NumberSequence.new(0.4, 1)
-	aura.Parent = root
-	model.PrimaryPart = root
-	return model
-end
-
-local function makePet(id: string): Model
-	local custom = asset("Pets", id)
-	if custom then
-		return custom
-	end
-	local def = Config.Pets.PetsById[id]
-	local model = Instance.new("Model")
-	model.Name = id
-	local color = if def then def.color else Color3.new(1, 1, 1)
-	local body = basePart(model, "Body", Vector3.new(1.8, 1.8, 1.8), CFrame.new(), color, Enum.PartType.Ball)
-	basePart(model, "EarL", Vector3.new(0.4, 0.8, 0.4), CFrame.new(-0.5, 0.9, 0), color)
-	basePart(model, "EarR", Vector3.new(0.4, 0.8, 0.4), CFrame.new(0.5, 0.9, 0), color)
-	basePart(model, "EyeL", Vector3.new(0.25, 0.35, 0.1), CFrame.new(-0.35, 0.2, -0.85), Color3.new(0, 0, 0))
-	basePart(model, "EyeR", Vector3.new(0.25, 0.35, 0.1), CFrame.new(0.35, 0.2, -0.85), Color3.new(0, 0, 0))
-	local rarity = def and Config.Rarities.ByName[def.rarity]
-	if rarity and rarity.rank >= 4 then
-		local sparkle = Instance.new("ParticleEmitter")
-		sparkle.Color = ColorSequence.new(rarity.color)
-		sparkle.LightEmission = 1
-		sparkle.Rate = 6
-		sparkle.Lifetime = NumberRange.new(0.5, 0.9)
-		sparkle.Speed = NumberRange.new(0.5, 1.5)
-		sparkle.Size = NumberSequence.new(0.5, 0)
-		sparkle.Parent = body
-	end
-	model.PrimaryPart = body
-	return model
+local function makePet(id: string): Model?
+	return asset("Pets", id)
 end
 
 -- Places a model (stand-in uses per-part Offset attributes; custom models pivot).
@@ -173,7 +99,9 @@ local function refresh(player: Player)
 		entry.heroId = heroId
 		if type(heroId) == "string" then
 			entry.hero = makeHero(heroId)
-			entry.hero.Parent = folder
+			if entry.hero then
+				entry.hero.Parent = if entry.visible then folder else nil
+			end
 		end
 	end
 	local petKey = player:GetAttribute("Pets") or ""
@@ -185,8 +113,10 @@ local function refresh(player: Player)
 		table.clear(entry.pets)
 		for id in string.gmatch(petKey, "[^,]+") do
 			local m = makePet(id)
-			m.Parent = folder
-			table.insert(entry.pets, m)
+			if m then
+				m.Parent = if entry.visible then folder else nil
+				table.insert(entry.pets, m)
+			end
 		end
 	end
 end
@@ -270,6 +200,7 @@ function Followers.Mount()
 			end
 			local rootCF = root.CFrame
 			local far = (rootCF.Position - camPos).Magnitude > CULL_DISTANCE
+				or (player ~= localPlayer and Settings.Get("HideOthers") == true)
 			setVisible(entry, not far)
 			if far then
 				continue

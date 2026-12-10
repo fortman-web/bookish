@@ -8,7 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Game = ReplicatedStorage:WaitForChild("Game")
 local Config = require(Game:WaitForChild("Config"))
 
-local Kit = require(script.Parent.Parent.UI.Kit)
+local Ui = require(script.Parent.Parent.UI.Ui)
 
 local Nametags = {}
 
@@ -35,15 +35,15 @@ local function build(player: Player, character: Model)
 	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.Parent = gui
-	local vip = Kit.Label({ Parent = gui, Text = "[VIP]", TextColor3 = Kit.Colors.Wins, Size = UDim2.new(1, 0, 0, 20), MaxTextSize = 20, LayoutOrder = 1 })
-	local title = Kit.Label({ Parent = gui, Text = "", Size = UDim2.new(1, 0, 0, 30), MaxTextSize = 28, LayoutOrder = 2 })
+	local vip = Ui.text("small", "VIP", { color = Ui.P.gold, scaled = true, size = UDim2.new(1, 0, 0, 20), layoutOrder = 1, parent = gui })
+	local title = Ui.text("title", "", { scaled = true, size = UDim2.new(1, 0, 0, 30), layoutOrder = 2, parent = gui })
 
 	local function update()
 		local text = player:GetAttribute("Title") or ""
 		local rarity = Config.Rarities.ByName[(player:GetAttribute("TitleRarity") :: string?) or ""]
 		title.Text = text
 		title.Visible = text ~= ""
-		title.TextColor3 = if rarity then rarity.color else Kit.Colors.Text
+		title.TextColor3 = if rarity then rarity.color else Ui.P.textHi
 		vip.Visible = player:GetAttribute("Pass_VIP") == true
 	end
 	update()

@@ -1,0 +1,13 @@
+{
+ "name": "Starter",
+ "voxels": 4634,
+ "faces": 2066,
+ "tris": 4132,
+ "colours": 15,
+ "atlas": 128,
+ "size_studs": [
+  5.12,
+  5.12,
+  7.0
+ ]
+}

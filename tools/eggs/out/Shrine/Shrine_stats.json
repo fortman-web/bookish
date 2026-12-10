@@ -1,0 +1,13 @@
+{
+ "name": "Shrine",
+ "voxels": 4922,
+ "faces": 2502,
+ "tris": 5004,
+ "colours": 22,
+ "atlas": 256,
+ "size_studs": [
+  5.65,
+  5.12,
+  9.15
+ ]
+}

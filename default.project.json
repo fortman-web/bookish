@@ -3,15 +3,29 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "LihFolk": { "$path": "src/lib" },
-      "Game": { "$path": "src/shared" }
+      "LihFolk": {
+        "$path": "src/lib"
+      },
+      "Game": {
+        "$path": "src/shared"
+      },
+      "LihFolkUI": {
+        "$path": "src/ui"
+      },
+      "StudUI": {
+        "$path": "src/studui"
+      }
     },
     "ServerScriptService": {
-      "Server": { "$path": "src/server" }
+      "Server": {
+        "$path": "src/server"
+      }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {
-        "Client": { "$path": "src/client" }
+        "Client": {
+          "$path": "src/client"
+        }
       }
     },
     "Workspace": {

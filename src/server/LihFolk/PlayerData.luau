@@ -709,9 +709,20 @@ function PlayerData.Start()
 	started = true
 
 	local storeName = if IS_STUDIO then `{cfg.storeName}_STUDIO` else cfg.storeName
-	local ok, result = pcall(function()
+	local ok, result: any = pcall(function()
 		return DataStoreService:GetDataStore(storeName)
 	end)
+	if IS_STUDIO then
+		-- An unpublished place, or one without Studio API access, cannot reach data
+		-- stores. Play on in-memory data instead of kicking, and say so loudly.
+		local reachable = ok and pcall(function()
+			result:GetAsync("__probe")
+		end)
+		if not reachable then
+			warn(`[PlayerData] Data stores are unavailable in this Studio session ({if ok then "no API access" else result}). Using in-memory data: progress is NOT saved. Publish the place and enable Game Settings > Security > Enable Studio Access to API Services to test saving.`)
+			ok, result = true, PlayerData._memoryStore()
+		end
+	end
 	if not ok then
 		error(`[PlayerData] cannot open DataStore '{storeName}': {result}. In Studio, enable Game Settings > Security > Enable Studio Access to API Services.`)
 	end
@@ -752,6 +763,23 @@ function PlayerData.Start()
 			task.wait(0.1)
 		end
 	end)
+end
+
+-- Studio-only stand-in for a DataStore: implements the UpdateAsync contract this
+-- module uses (transform gets the current value, nil cancels), kept in memory.
+function PlayerData._memoryStore(): any
+	local values: { [string]: any } = {}
+	local memory = {}
+	function memory.UpdateAsync(_self: any, key: string, transform: (any, any) -> any): any
+		local current = values[key]
+		local copy = if current ~= nil then HttpService:JSONDecode(HttpService:JSONEncode(current)) else nil
+		local new = transform(copy, nil)
+		if new ~= nil then
+			values[key] = HttpService:JSONDecode(HttpService:JSONEncode(new))
+		end
+		return new
+	end
+	return memory
 end
 
 -- Test hook: lets specs drive internals without Studio data stores.

@@ -1,13 +1,13 @@
 --!strict
--- Aura generation (clicks, the server-side Auto Clicker, the "+1 every
--- second" passive tick), training dummies, rebirth, characters, upgrades and
--- the group-membership Auto Clicker perk.
+-- Aura generation (manual clicks and the server-side Auto Clicker; there is
+-- no passive income), training dummies, rebirth, characters, upgrades and the
+-- Auto Clickers: free for group members, OP (3x faster) with a game pass.
 --
 -- Clicks: the client only says "I clicked". The server decides how much
--- Aura that is, and every click (manual or auto) spends from one per-player
--- token bucket of Balance.MaxClicksPerSecond, so an exploit that spams the
--- remote earns exactly as much as a fast honest clicker. Excess is dropped
--- silently; nobody is kicked for it.
+-- Aura that is, and manual clicks spend from a per-player token bucket of
+-- Balance.MaxClicksPerSecond, so an exploit that spams the remote earns
+-- exactly as much as a fast honest clicker. Excess is dropped silently.
+-- Auto clicks are generated here on the server at a fixed rate per mode.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -30,7 +30,7 @@ Progression.Rebirthed = Signal.new() -- (player, rebirths)
 
 type Bucket = { tokens: number, updated: number }
 local buckets: { [Player]: Bucket } = {}
-local autoClick: { [Player]: boolean? } = {}
+local autoClick: { [Player]: string? } = {} -- "free" | "op"
 local groupMember: { [Player]: { member: boolean, checked: number } } = {}
 local activeDummy: { [Player]: number } = {}
 
@@ -83,13 +83,13 @@ local function takeToken(player: Player): boolean
 	return true
 end
 
-local function click(player: Player): boolean
+local function click(player: Player, auto: boolean?): boolean
 	local data = GameData.Get(player)
 	local stats = GameData.Stats(player)
 	if not data or not stats then
 		return false
 	end
-	if not takeToken(player) then
+	if not auto and not takeToken(player) then
 		return false
 	end
 	local multiplier, index = dummyMultiplier(player, data)
@@ -228,18 +228,22 @@ function Progression.Init()
 		handler = Progression.BuyUpgrade,
 	})
 
+	-- SetAutoClick(on, mode): mode "free" needs group membership, "op" needs
+	-- the OP Auto Clicker pass. Only one runs at a time.
 	Net.Handle("SetAutoClick", {
 		rate = { burst = 3, perSecond = 1 },
-		args = { T.boolean },
-		handler = function(player: Player, on: boolean)
-			if on and not isGroupMemberAsync(player, true) then
-				autoClick[player] = nil
-				player:SetAttribute("AutoClick", false)
+		args = { T.boolean, T.optional(T.oneOf({ "free", "op" })) },
+		handler = function(player: Player, on: boolean, mode: string?)
+			mode = mode or "free"
+			if on and mode == "op" and not GameData.Passes(player).OPAutoClicker then
+				return Net.fail("NeedPass", { pass = "OPAutoClicker" })
+			end
+			if on and mode == "free" and not isGroupMemberAsync(player, true) then
 				return Net.fail("JoinGroup", { groupId = Balance.GroupId })
 			end
-			autoClick[player] = if on then true else nil
-			player:SetAttribute("AutoClick", on == true)
-			return Net.ok({ on = on })
+			autoClick[player] = if on then mode else nil
+			player:SetAttribute("AutoClick", if on then mode else "")
+			return Net.ok({ on = on, mode = mode })
 		end,
 	})
 
@@ -266,34 +270,32 @@ function Progression.Init()
 		activeDummy[player] = nil
 	end)
 
-	-- Server-side Auto Clicker and the passive "+1 every second" tick.
+	-- Server-side Auto Clickers: each mode clicks at its own fixed rate.
 	task.spawn(function()
-		local autoInterval = 1 / Balance.AutoClicksPerSecond
-		local autoAccumulator = 0
-		local passiveAccumulator = 0
+		local rates = { free = Balance.FreeAutoClicksPerSecond, op = Balance.OPAutoClicksPerSecond }
+		local owed: { [Player]: number } = {}
 		local last = os.clock()
 		while true do
-			task.wait(autoInterval)
+			task.wait(1 / Balance.OPAutoClicksPerSecond)
 			local now = os.clock()
 			local dt = now - last
 			last = now
-			autoAccumulator += dt
-			passiveAccumulator += dt
-			while autoAccumulator >= autoInterval do
-				autoAccumulator -= autoInterval
-				for player in autoClick do
-					click(player)
+			for player, mode in autoClick do
+				if mode == "op" and not GameData.Passes(player).OPAutoClicker then
+					autoClick[player] = nil
+					player:SetAttribute("AutoClick", "")
+					continue
 				end
+				local due = (owed[player] or 0) + dt * (rates[mode] or 0)
+				while due >= 1 do
+					due -= 1
+					click(player, true)
+				end
+				owed[player] = due
 			end
-			if passiveAccumulator >= 1 then
-				passiveAccumulator -= 1
-				for _, player in Players:GetPlayers() do
-					local data = GameData.Get(player)
-					local stats = GameData.Stats(player)
-					if data and stats then
-						GameData.AddAura(player, data, stats.perClick * Balance.PassiveTicksPerSecond)
-						GameData.Changed(player)
-					end
+			for player in owed do
+				if not autoClick[player] then
+					owed[player] = nil
 				end
 			end
 		end

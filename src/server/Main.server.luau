@@ -20,6 +20,8 @@ local Monetization = require(Services.Monetization)
 local Progression = require(Services.Progression)
 local Runs = require(Services.Runs)
 local Collection = require(Services.Collection)
+local Tutorial = require(Services.Tutorial)
+local Codes = require(Services.Codes)
 local Rewards = require(Services.Rewards)
 local MapBuilder = require(Services.MapBuilder)
 
@@ -37,6 +39,8 @@ Monetization.Init()
 Progression.Init()
 Runs.Init()
 Collection.Init()
+Tutorial.Init()
+Codes.Init()
 Rewards.Init()
 
 -- 3. World and global leaderboards

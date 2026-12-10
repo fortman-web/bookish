@@ -381,7 +381,7 @@ end
 
 -- One tier per egg entry so each pet keeps its own exact chance.
 function Formula.EggTiers(eggId: string): { Tier }
-	local egg = Pets.EggsById[eggId]
+	local egg = Pets.EggsById[eggId] or Pets.PaidEggsById[eggId]
 	local tiers: { Tier } = {}
 	for _, entry in egg.contents do
 		local pet = Pets.PetsById[entry.pet]
