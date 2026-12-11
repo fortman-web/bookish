@@ -4,9 +4,10 @@
 --
 -- Player model (deliberately plain, not optimal):
 --   * clicks CLICKS_PER_SECOND on the best unlocked dummy
---   * every DECIDE seconds: rebirths if affordable, then does one run from
---     their furthest checkpoint, breaking walls for at most RUN_SECONDS,
---     and claims the last room reached
+--   * every DECIDE seconds: does one run from the start line, breaking
+--     walls until a wall would take longer than WALL_SECONDS
+--     (or a boss longer than its time limit) or the run passes RUN_SECONDS,
+--     claims the last reward room reached, then rebirths if affordable
 --   * spends Wins: next character first, then eggs, title rolls, upgrades
 -- Results are a pacing guide, not a promise: real players are slower at
 -- first and much faster once they learn the loop.
@@ -19,7 +20,8 @@ local Odds = require(__node("LihFolk.Odds"))
 local Balance = Config.Balance
 local CLICKS_PER_SECOND = 7
 local DECIDE = 30
-local RUN_SECONDS = 50
+local RUN_SECONDS = 240
+local WALL_SECONDS = 45
 local LIMIT_HOURS = 30
 local rng = Random.new(7)
 
@@ -161,20 +163,21 @@ local function doRun()
 	local s = stats()
 	local world = data.World
 	local maxWall = data.MaxWall[world]
-	local start = (maxWall // Balance.RoomEvery) * Balance.RoomEvery
-	local wall = start
-	local spent = 0
+	local wall = 0
+	local spent = (Formula.WallZ(1) + 12) / s.walkSpeed
 	while wall < Balance.WallsPerWorld do
 		local nextWall = wall + 1
 		local hp = Formula.WallHP(world, nextWall)
 		local isBoss = Formula.IsBoss(nextWall)
-		local dmg = data.Aura * (if isBoss then s.bossDamage else s.damage)
+		local dmg = Formula.LevelDamage(Formula.Level(data.Aura)) * (if isBoss then s.bossDamage else s.damage)
 		if dmg <= 0 then break end
 		local hits = math.ceil(hp / dmg)
 		local time = hits * s.attackInterval
 		if isBoss and time > Balance.BossTimeLimit then break end
+		if not isBoss and time > WALL_SECONDS then break end
 		if spent + time > RUN_SECONDS then break end
-		spent += time + Formula.WallSpacing / s.walkSpeed
+		local walk = if wall > 0 then (Formula.WallZ(nextWall) - Formula.WallZ(wall)) / s.walkSpeed else 0
+		spent += time + walk
 		wall = nextWall
 		if isBoss then
 			data.Wins += Formula.BossKillWins(world, wall) * s.wins
@@ -188,15 +191,13 @@ local function doRun()
 	end
 	if wall > maxWall then
 		data.MaxWall[world] = wall
-		if wall // 50 > maxWall // 50 then
-			note(("world %d wall %d  (aura %s, rebirths %d)"):format(world, wall, Format.Number(data.Aura), data.Rebirths))
+		if wall // 10 > maxWall // 10 then
+			note(("world %d wall %d  (level %d, aura %s, rebirths %d)"):format(world, wall, Formula.Level(data.Aura), Format.Number(data.Aura), data.Rebirths))
 		end
 	end
 	local room = (wall // Balance.RoomEvery) * Balance.RoomEvery
-	if room > start or (room > 0 and room == start) then
-		if room > 0 then
-			data.Wins += Formula.RoomWins(world, room) * s.wins
-		end
+	if room > 0 then
+		data.Wins += Formula.RoomWins(world, room) * s.wins
 	end
 	if wall >= Balance.WallsPerWorld and world < #Config.Worlds then
 		data.World = world + 1
@@ -206,7 +207,7 @@ local function doRun()
 	elseif wall >= Balance.WallsPerWorld then
 		return true
 	end
-	-- walking/run time: no clicking
+	-- run time: no clicking
 	t += spent + 5
 	return false
 end
@@ -215,12 +216,12 @@ local done = false
 while t < LIMIT_HOURS * 3600 and not done do
 	local s = stats()
 	local dummy = bestDummy()
-	data.Aura += (CLICKS_PER_SECOND * dummy + Balance.PassiveTicksPerSecond) * s.perClick * DECIDE
+	data.Aura += CLICKS_PER_SECOND * dummy * s.perClick * DECIDE
 	t += DECIDE
 	ctx.now = t
 	done = doRun()
 	-- rebirth after the run, so the run used the Aura first
-	if data.Aura >= Formula.RebirthCost(data.Rebirths) then
+	if Formula.CanRebirth(data.Aura, data.Rebirths) then
 		data.Aura = 0
 		data.Rebirths += 1
 		if data.Rebirths % 10 == 0 then

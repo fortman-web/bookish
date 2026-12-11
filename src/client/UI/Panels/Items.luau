@@ -1,7 +1,9 @@
 --!nonstrict
--- ITEMS (theme Sky): Artifacts (boss drops) and Trails (no-hit final boss
--- rewards) on two tabs. Undiscovered items show "???" and where to find them.
--- Every card is built once; refresh only changes text and state.
+-- ITEMS (theme Sky): the Artifacts (boss drops) and Trails (no-hit final boss
+-- rewards) you own, on two tabs, to equip. Items you don't own are hidden; an
+-- empty tab says where to get them. The Index (Panels/Index)
+-- lists everything, found or not. Every card is built once; refresh only
+-- changes text and state.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -48,6 +50,8 @@ local function build(window)
 	end
 	window.defaultSelection = tabButtons.Artifacts.hit
 	local summary = Ui.text("body", "", { color = P.textMid, wrap = true, size = UDim2.new(1, 0, 0, 24), layoutOrder = 2, parent = body })
+	-- Same empty-state style as the Pets window: one plain sentence.
+	local emptyLabel = Ui.text("body", "", { color = P.textLow, wrap = true, size = UDim2.new(1, 0, 0, 60), layoutOrder = 3, parent = body })
 
 	-- Artifacts
 	local artifactGrid = Ui.grid(body, Vector2.new(164, 226), 3)
@@ -109,19 +113,22 @@ local function build(window)
 		for name, button in tabButtons do
 			button.setRole(if name == tab then "info" else "neutral")
 		end
-		artifactGrid.Visible = tab == "Artifacts"
-		trailGrid.Visible = tab == "Trails"
+		local count = 0
 
 		if tab == "Artifacts" then
 			local parts = {}
 			for kind, value in Formula.ArtifactBonuses(data) do
 				table.insert(parts, `{Artifacts.KindLabel[kind]} {Format.Percent(value)}`)
 			end
-			summary.Text = `Equipped {#data.EquippedArtifacts}/{Artifacts.EquipSlots}` .. (if #parts > 0 then "   ·   " .. table.concat(parts, ", ") else "   ·   Bosses drop artifacts.")
+			summary.Text = `Equipped {#data.EquippedArtifacts}/{Artifacts.EquipSlots}` .. (if #parts > 0 then "   ·   " .. table.concat(parts, ", ") else "   ·   Bosses drop Artifacts.")
 			for _, art in Artifacts.List do
 				local entry = artifactCards[art.id]
 				local owned = data.Artifacts[art.id] ~= nil
 				local equipped = table.find(data.EquippedArtifacts, art.id) ~= nil
+				entry.card.root.Visible = owned
+				if owned then
+					count += 1
+				end
 				entry.portrait.setLocked(not owned)
 				entry.card.setFeatured(equipped)
 				entry.name.Text = if owned then art.name else "???"
@@ -142,6 +149,10 @@ local function build(window)
 				local entry = trailCards[trail.id]
 				local owned = data.Trails[trail.id] == true
 				local equipped = data.Trail == trail.id
+				entry.card.root.Visible = owned
+				if owned then
+					count += 1
+				end
 				entry.swatch.BackgroundTransparency = if owned then 0 else 0.75
 				entry.card.setFeatured(equipped)
 				entry.name.Text = if owned then trail.name else "???"
@@ -149,6 +160,10 @@ local function build(window)
 				setButton(entry.button, owned, equipped)
 			end
 		end
+		artifactGrid.Visible = tab == "Artifacts" and count > 0
+		trailGrid.Visible = tab == "Trails" and count > 0
+		emptyLabel.Visible = count == 0
+		emptyLabel.Text = if tab == "Artifacts" then "No artifacts yet. Bosses can drop one when you defeat them." else "No trails yet. Beat a world's final boss without getting hit to earn its Trail."
 	end
 	return refresh
 end

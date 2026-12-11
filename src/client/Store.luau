@@ -1,7 +1,7 @@
 --!strict
 -- Client-side mirror of the server state. Read-only: the server is the truth.
 --   Store.data / Store.stats / Store.passes   last snapshot (lists, levels)
---   Store.Aura() / Store.Wins()               live numbers from attributes
+--   Store.Aura() / Store.Level() / Store.Wins() live numbers from attributes
 --   Store.Changed                             fires after a new snapshot
 --   Store.NumbersChanged                      fires when Aura/Wins attributes move
 
@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("LihFolk")
 local Net = require(Shared:WaitForChild("Net"))
 local Signal = require(Shared:WaitForChild("Signal"))
+local Formula = require(ReplicatedStorage:WaitForChild("Game"):WaitForChild("Formula"))
 
 local player = Players.LocalPlayer
 
@@ -25,6 +26,11 @@ Store.serverOffset = 0 -- serverTime - os.time() at the last snapshot
 
 function Store.Aura(): number
 	return (player:GetAttribute("Aura") :: number?) or 0
+end
+
+-- Level comes from Aura (see Formula.Level); worked out here so it never lags.
+function Store.Level(): number
+	return Formula.Level(Store.Aura())
 end
 
 function Store.Wins(): number

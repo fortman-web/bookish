@@ -104,7 +104,7 @@ local function build(window)
 	local rows = {}
 	for i, def in Titles.List do
 		local color = rarityColor(def.rarity)
-		local card = C.Card({ size = UDim2.new(1, -8, 0, 68), layout = "none", layoutOrder = 100 + #Titles.List - i, parent = body })
+		local card = C.Card({ size = UDim2.new(1, -8, 0, 68), layout = "none", layoutOrder = 100 + i, parent = body }) -- weakest at the top
 		Ui.accent(card.root, color)
 		Ui.text("title", def.name, { color = color, align = Enum.TextXAlignment.Left, scaled = true, size = UDim2.new(1, -300, 0, 26), position = UDim2.fromOffset(8, -2), parent = card.content })
 		local sub = Ui.text("caption", "", { color = P.textMid, align = Enum.TextXAlignment.Left, size = UDim2.new(1, -300, 0, 18), position = UDim2.fromOffset(8, 26), parent = card.content })

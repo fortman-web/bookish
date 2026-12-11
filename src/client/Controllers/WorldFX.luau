@@ -2,8 +2,9 @@
 -- World look and in-world labels (all built on the client, in the LihFolk
 -- Ink and Candy style, from the map's tags and attributes):
 --   * lighting tint per world
---   * training pads: multiplier, rebirths needed, locked / unlocked for YOU
---   * egg pads, checkpoint reward pads, warp pad, portal, world gate
+--   * training pads: gold "x2 Aura" text with the rebirth icon and the
+--     rebirths needed (or a tick and CLICK HERE once unlocked for YOU)
+--   * egg pads, reward room pads, portal, world gate
 --   * egg models bob slowly on their pads (off under Reduced Motion)
 --   * global leaderboard boards
 
@@ -20,6 +21,7 @@ local Format = require(Game:WaitForChild("Format"))
 local Net = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Net"))
 
 local Ui = require(script.Parent.Parent.UI.Ui)
+local IconPack = require(script.Parent.Parent.UI.IconPack)
 
 local P = Ui.P
 local Theme = Ui.Theme
@@ -31,7 +33,7 @@ local WorldFX = {}
 
 local BOARD_TITLES = { Wins = "TOP WINS", Rebirths = "TOP REBIRTHS", Walls = "MOST WALLS" }
 local PAD_UNLOCKED = Color3.fromRGB(80, 220, 140)
-local PAD_LOCKED = Color3.fromRGB(110, 104, 150)
+local PAD_LOCKED = Color3.fromRGB(126, 108, 210)
 
 ---------------------------------------------------------------------------
 -- Labels: a dusk card with an ink outline, a title and an optional line.
@@ -97,7 +99,64 @@ end
 ---------------------------------------------------------------------------
 -- Training pads
 ---------------------------------------------------------------------------
-local padLabels: { [BasePart]: Label } = {}
+-- Pad popups: no card, just big gold "x2 Aura" text with a dark outline and,
+-- under it, the rebirth icon with the rebirths needed (a tick and CLICK HERE
+-- once unlocked). Sized in studs, so they shrink with distance.
+type PadLabel = { gui: BillboardGui, title: TextLabel, icon: ImageLabel, line: TextLabel }
+local padLabels: { [BasePart]: PadLabel } = {}
+
+local GOLD_TOP = Color3.fromRGB(255, 244, 110)
+local GOLD_BOTTOM = Color3.fromRGB(255, 176, 34)
+local OUTLINE = Color3.fromRGB(46, 28, 12)
+
+local function outlined(text: string, props: { [string]: any }): TextLabel
+	local t = Ui.new("TextLabel", {
+		BackgroundTransparency = 1,
+		Font = Enum.Font.FredokaOne,
+		Text = text,
+		TextScaled = true,
+		TextColor3 = Color3.new(1, 1, 1),
+	})
+	for key, value in props do
+		(t :: any)[key] = value
+	end
+	Ui.new("UIStroke", { Color = OUTLINE, Thickness = 2.5, LineJoinMode = Enum.LineJoinMode.Round, Parent = t })
+	return t
+end
+
+local function padLabel(pad: BasePart, mult: number): PadLabel
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Label"
+	gui.Size = UDim2.fromScale(13, 5.4)
+	-- Above the dummy standing on the pad (the tallest tops out ~10 studs up).
+	gui.StudsOffsetWorldSpace = pad.CFrame:VectorToObjectSpace(Vector3.new(0, 12.6, 0))
+	gui.LightInfluence = 0
+	gui.MaxDistance = 110
+	gui.Adornee = pad
+	local title = outlined(`x{Format.Number(mult)} Aura`, { Name = "Title", Size = UDim2.fromScale(1, 0.58), Parent = gui })
+	Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(GOLD_TOP, GOLD_BOTTOM), Parent = title })
+	local row = Ui.new("Frame", { Name = "Need", BackgroundTransparency = 1, Position = UDim2.fromScale(0, 0.62), Size = UDim2.fromScale(1, 0.36), Parent = gui })
+	Ui.new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0.02, 0),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = row,
+	})
+	local icon = Ui.new("ImageLabel", {
+		Name = "Icon",
+		BackgroundTransparency = 1,
+		Image = IconPack.rebirth,
+		Size = UDim2.fromScale(1, 1),
+		LayoutOrder = 1,
+		Parent = row,
+	})
+	Ui.new("UIAspectRatioConstraint", { AspectRatio = 1, Parent = icon })
+	local line = outlined("", { Name = "Text", Size = UDim2.fromScale(0.6, 0.86), AutomaticSize = Enum.AutomaticSize.None, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 2, Parent = row })
+	gui.Parent = pad
+	return { gui = gui, title = title, icon = icon, line = line }
+end
 
 local function paintPad(pad: BasePart)
 	local rebirths = player:GetAttribute("Rebirths") or 0
@@ -105,9 +164,12 @@ local function paintPad(pad: BasePart)
 	local unlocked = rebirths >= need
 	pad.Color = if unlocked then PAD_UNLOCKED else PAD_LOCKED
 	local l = padLabels[pad]
-	if l and l.line then
-		l.line.Text = if unlocked then "UNLOCKED · CLICK HERE" else `LOCKED · {need} REBIRTHS`
-		l.line.TextColor3 = if unlocked then P.positive else P.negative
+	if l then
+		l.icon.Image = if unlocked then IconPack.check else IconPack.rebirth
+		l.line.Text = if unlocked then "CLICK HERE" else Format.Number(need)
+		l.line.TextColor3 = if unlocked then Color3.fromRGB(120, 255, 140) else Color3.new(1, 1, 1)
+		-- The number is short: keep its box tight so it sits beside the icon.
+		l.line.Size = if unlocked then UDim2.fromScale(0.5, 0.7) else UDim2.fromScale(0.08 + 0.07 * #l.line.Text, 0.86)
 	end
 end
 
@@ -116,7 +178,7 @@ local function setupPad(pad: Instance)
 		return
 	end
 	local mult = pad:GetAttribute("Multiplier") or 1
-	padLabels[pad] = label(pad, Vector2.new(12, 4.2), 5, `x{Format.Number(mult)} AURA`, "", 110)
+	padLabels[pad] = padLabel(pad, mult)
 	paintPad(pad)
 	-- StreamingEnabled removes far pads; the tag watcher sets them up again.
 	pad.AncestryChanged:Connect(function()
@@ -159,15 +221,9 @@ local function setupRoom(pad: Instance)
 	if type(world) ~= "number" or type(wall) ~= "number" then
 		return
 	end
-	local l = label(pad, Vector2.new(13, 4.4), 6, `CHECKPOINT {wall}`, `STEP HERE: +{Format.Number(Formula.RoomWins(world, wall))} WINS`, 160)
+	local l = label(pad, Vector2.new(13, 4.4), 6, `WIN PAD {wall // Balance.RoomEvery}`, `STEP HERE: +{Format.Number(Formula.RoomWins(world, wall))} WINS`, 160)
 	if l.line then
 		l.line.TextColor3 = P.wins
-	end
-end
-
-local function setupWarp(pad: Instance)
-	if pad:IsA("BasePart") and not pad:FindFirstChild("Label") then
-		label(pad, Vector2.new(11, 3.8), 5, "WARP", "TO YOUR FURTHEST CHECKPOINT", 90)
 	end
 end
 
@@ -313,7 +369,6 @@ function WorldFX.Mount()
 	watchTag("EggModel", setupEggModel)
 	RunService.RenderStepped:Connect(stepBob)
 	watchTag("RoomPlatform", setupRoom)
-	watchTag("WarpPad", setupWarp)
 	watchTag("WorldPortal", setupPortal)
 	watchTag("WorldGate", setupGate)
 	player:GetAttributeChangedSignal("Rebirths"):Connect(paintAllPads)

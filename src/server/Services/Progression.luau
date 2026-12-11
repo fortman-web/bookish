@@ -2,6 +2,9 @@
 -- Aura generation (manual clicks and the server-side Auto Clicker; there is
 -- no passive income), training dummies, rebirth, characters, upgrades and the
 -- Auto Clickers: free for group members, OP (3x faster) with a game pass.
+-- Auto Rebirth (game pass): when on, the server rebirths the player as soon
+-- as they can afford it. The switch lives for the session (attribute
+-- "AutoRebirth") and turns off if the pass is somehow not owned.
 --
 -- Clicks: the client only says "I clicked". The server decides how much
 -- Aura that is, and manual clicks spend from a per-player token bucket of
@@ -21,6 +24,7 @@ local Net = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Net"
 local Signal = require(ReplicatedStorage:WaitForChild("LihFolk"):WaitForChild("Signal"))
 local Server = ServerScriptService:WaitForChild("Server")
 local GameData = require(Server.Services.GameData)
+local Notify = require(Server.Services.Notify)
 
 local Balance = Config.Balance
 local T = Net.T
@@ -33,6 +37,7 @@ local buckets: { [Player]: Bucket } = {}
 local autoClick: { [Player]: string? } = {} -- "free" | "op"
 local groupMember: { [Player]: { member: boolean, checked: number } } = {}
 local activeDummy: { [Player]: number } = {}
+local autoRebirth: { [Player]: boolean } = {}
 
 local GROUP_RECHECK_SECONDS = 20
 
@@ -49,11 +54,8 @@ local function dummyMultiplier(player: Player, data: { [string]: any }): (number
 		return 1, 0
 	end
 	local pos = root.Position
-	local radius = Balance.DummyRadius
 	for index, dummy in Formula.Dummies(data.World) do
-		local at = Formula.DummyPosition(data.World, index)
-		local dx, dz = pos.X - at.X, pos.Z - at.Z
-		if dx * dx + dz * dz <= radius * radius then
+		if Formula.OnDummyPad(Formula.DummyPosition(data.World, index), pos) then
 			if data.Rebirths >= dummy.rebirths then
 				return dummy.multiplier, index
 			end
@@ -134,9 +136,9 @@ function Progression.Rebirth(player: Player): Net.Result
 	if not data then
 		return Net.fail("NotReady")
 	end
-	local cost = Formula.RebirthCost(data.Rebirths)
-	if data.Aura < cost then
-		return Net.fail("NotEnoughAura", { cost = cost })
+	local need = Formula.RebirthLevel(data.Rebirths)
+	if Formula.Level(data.Aura) < need then
+		return Net.fail("NeedLevel", { level = need })
 	end
 	data.Aura = 0
 	data.Rebirths += 1
@@ -247,6 +249,20 @@ function Progression.Init()
 		end,
 	})
 
+	-- SetAutoRebirth(on): needs the Auto Rebirth pass to turn on.
+	Net.Handle("SetAutoRebirth", {
+		rate = { burst = 4, perSecond = 1 },
+		args = { T.boolean },
+		handler = function(player: Player, on: boolean)
+			if on and not GameData.Passes(player).AutoRebirth then
+				return Net.fail("NeedPass", { pass = "AutoRebirth" })
+			end
+			autoRebirth[player] = if on then true else nil
+			player:SetAttribute("AutoRebirth", on)
+			return Net.ok({ on = on })
+		end,
+	})
+
 	GameData.Ready:Connect(function(player: Player)
 		task.spawn(isGroupMemberAsync, player, false)
 	end)
@@ -268,6 +284,28 @@ function Progression.Init()
 		autoClick[player] = nil
 		groupMember[player] = nil
 		activeDummy[player] = nil
+		autoRebirth[player] = nil
+	end)
+
+	-- Auto Rebirth: checked twice a second, one rebirth per check.
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			for player in autoRebirth do
+				if not GameData.Passes(player).AutoRebirth then
+					autoRebirth[player] = nil
+					player:SetAttribute("AutoRebirth", false)
+					continue
+				end
+				local data = GameData.Get(player)
+				if data and Formula.CanRebirth(data.Aura, data.Rebirths) then
+					local result = Progression.Rebirth(player)
+					if result.ok then
+						Notify.Send(player, `Auto Rebirth {data.Rebirths}! Aura multiplier is now x{Formula.RebirthMultiplier(data.Rebirths)}.`, "good")
+					end
+				end
+			end
+		end
 	end)
 
 	-- Server-side Auto Clickers: each mode clicks at its own fixed rate.

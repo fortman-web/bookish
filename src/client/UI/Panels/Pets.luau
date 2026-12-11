@@ -1,10 +1,12 @@
 --!nonstrict
--- PETS (theme Mint): equip, unequip, Equip Best, and a two-step delete mode.
+-- PETS (theme Mint): equip, unequip, Equip Best, and a two-step delete mode
+-- (the trash button in the header, left of Equip Best).
 -- EGG window: opened from an egg pad's prompt. Shows the odds (same tables and
 -- luck value the server rolls with), HATCH x1 (the focal action), x3 and Auto.
 -- HATCH REVEAL: a full-screen overlay that flips egg tiles into pet cards.
--- Pet and egg art does not exist yet: cards show placeholder portraits that
--- switch to real art once "pet_<id>" / "egg_<id>" icons are registered.
+-- Pet art: cards show the pet's 3D model (Ui.portrait setPet); pets you have
+-- not discovered yet show as a dark grey silhouette in the egg window. Pets
+-- without a model fall back to initials.
 
 local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
@@ -38,6 +40,7 @@ local Rarities = Config.Rarities
 local Pets = {}
 
 local currentEgg: string? = nil
+local toggleDeleteMode: () -> () = function() end
 local autoHatch = false
 local hatching = false
 
@@ -56,21 +59,16 @@ local function buildPets(window)
 
 	local summary = Ui.text("body", "", { color = P.textMid, size = UDim2.new(1, 0, 0, 24), layoutOrder = 1, parent = body })
 
+	-- Delete mode is toggled by the trash button in the header (left of Equip
+	-- Best, see Pets.Register); DELETE n confirms the selection.
 	local actions = Ui.row(body, S.buttonH + 8, 2)
-	local modeButton, deleteButton
-	modeButton = C.Button({
-		text = "DELETE MODE",
-		icon = "trash",
-		role = "neutral",
-		size = UDim2.fromOffset(240, S.buttonH),
-		layoutOrder = 1,
-		parent = actions,
-		onActivated = function()
-			deleteMode = not deleteMode
-			table.clear(selected)
-			Menus.RefreshOpen()
-		end,
-	})
+	local deleteButton
+	local modeButton = window.headerIconButton
+	toggleDeleteMode = function()
+		deleteMode = not deleteMode
+		table.clear(selected)
+		Menus.RefreshOpen()
+	end
 	deleteButton = C.Button({
 		text = "DELETE 0",
 		role = "danger",
@@ -180,14 +178,23 @@ local function buildPets(window)
 		end
 
 		summary.Text = `Equipped {equipped}/{stats.equipSlots}    Storage {#list}/{stats.storage}    Pets x{Format.Number(stats.pets)} Aura`
-		modeButton.setText(if deleteMode then "CANCEL" else "DELETE MODE")
-		modeButton.setRole("neutral")
+		if modeButton then
+			modeButton.setColor(if deleteMode then "red" else "grey")
+		end
+		actions.Visible = deleteMode
 		deleteButton.root.Visible = deleteMode
 		deleteButton.setText(`DELETE {count}`)
 		deleteButton.setRole(if count > 0 then "danger" else "locked")
 		deleteButton.setEnabled(count > 0)
-		hint.Text = if deleteMode then "Select unequipped pets, then press DELETE." else "Equip your best pets to multiply your Aura."
+		hint.Text = if deleteMode then "Delete mode: select unequipped pets, then press DELETE. Tap the trash can to cancel." else "Equip your best pets to multiply your Aura."
 		empty.Visible = #list == 0
+		-- Nothing to equip or delete yet: dim the header buttons.
+		if window.headerActionButton then
+			window.headerActionButton.setEnabled(#list > 0)
+		end
+		if modeButton then
+			modeButton.setEnabled(#list > 0 or deleteMode)
+		end
 
 		for i, item in list do
 			local entry = getCard(i)
@@ -197,6 +204,7 @@ local function buildPets(window)
 			local color = rarityColor(item.def.rarity)
 			entry.portrait.setColor(item.def.color)
 			entry.portrait.setText(Ui.initials(item.def.name))
+			entry.portrait.setPet(item.def.id, true)
 			entry.name.Text = item.def.name
 			entry.info.Text = `{item.def.rarity}  x{Format.Number(item.def.aura)}`
 			entry.info.TextColor3 = color
@@ -283,6 +291,12 @@ local function playHatch(eggId: string, results: { { id: string } })
 	local tiles = {}
 	for i = 1, #results do
 		local tile = Ui.portrait({ key = "egg_" .. eggId, text = "?", color = egg.color, size = 150, layoutOrder = i, parent = row })
+		local eggPart = Ui.eggModel(eggId)
+		if eggPart then
+			local view = Ui.petView(eggPart)
+			view.Parent = tile.root
+			tile.setText("")
+		end
 		table.insert(tiles, tile.root)
 	end
 	Ui.sound("EggShake", 0.6)
@@ -304,7 +318,8 @@ local function playHatch(eggId: string, results: { { id: string } })
 			C.Sunburst({ size = UDim2.fromOffset(260, 260), position = UDim2.fromScale(0.5, 0.4), anchor = Vector2.new(0.5, 0.5), zIndex = 1, parent = card.root })
 		end
 		Ui.accent(card.root, rarityColor(def.rarity))
-		Ui.portrait({ key = "pet_" .. def.id, text = Ui.initials(def.name), color = def.color, size = 110, layoutOrder = 1, parent = card.content })
+		local art = Ui.portrait({ key = "pet_" .. def.id, text = Ui.initials(def.name), color = def.color, size = 110, layoutOrder = 1, parent = card.content })
+		art.setPet(def.id, true)
 		Ui.text("title", def.name, { scaled = true, size = UDim2.new(1, 0, 0, 30), layoutOrder = 2, parent = card.content })
 		Ui.text("small", string.upper(def.rarity), { color = rarityColor(def.rarity), size = UDim2.new(1, 0, 0, 24), layoutOrder = 3, parent = card.content })
 		Ui.text("body", `x{Format.Number(def.aura)} Aura`, { color = P.aura, size = UDim2.new(1, 0, 0, 24), layoutOrder = 4, parent = card.content })
@@ -335,8 +350,8 @@ end
 -- Egg panel: a small stud panel at the bottom centre while the player stands
 -- at an egg (no prompt, no big window). E hatches 1, R hatches 3.
 ---------------------------------------------------------------------------
-local PANEL_SIZE = Vector2.new(540, 236)
-local CARD_SIZE = Vector2.new(88, 96)
+local PANEL_SIZE = Vector2.new(540, 252)
+local CARD_SIZE = Vector2.new(92, 112)
 local MAX_CARDS = 5
 
 -- Egg panel header colour per egg (Stud swatch names), roughly the egg's own colour.
@@ -399,7 +414,7 @@ local function mountEggPanel()
 		local card = C.Card({ size = UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y), gap = 0, layoutOrder = i, parent = cards })
 		pool[i] = {
 			card = card,
-			portrait = Ui.portrait({ text = "", color = P.duskRaisedHi, size = 44, layoutOrder = 1, parent = card.content }),
+			portrait = Ui.portrait({ text = "", color = P.duskRaisedHi, size = 60, layoutOrder = 1, parent = card.content }),
 			chance = Ui.text("number", "", { scaled = true, size = UDim2.new(1, 0, 0, 26), layoutOrder = 2, parent = card.content }),
 			info = Ui.text("caption", "", { scaled = true, size = UDim2.new(1, 0, 0, 16), layoutOrder = 3, parent = card.content }),
 			accent = Ui.accent(card.root, P.textLow),
@@ -468,6 +483,7 @@ local function mountEggPanel()
 				local color = rarityColor(def.rarity)
 				entry.portrait.setColor(if known then def.color else Color3.fromRGB(150, 150, 160))
 				entry.portrait.setText(if known then Ui.initials(def.name) else "?")
+				entry.portrait.setPet(def.id, known)
 				entry.chance.Text = row.text
 				entry.info.Text = string.upper(def.rarity)
 				entry.info.TextColor3 = color
@@ -624,6 +640,13 @@ function Pets.Register()
 			width = 170,
 			onActivated = function()
 				Toast.Result(Net.Request("EquipBestPets"))
+			end,
+		},
+		headerIcon = {
+			icon = "trash",
+			color = "grey",
+			onActivated = function()
+				toggleDeleteMode()
 			end,
 		},
 		hud = { label = "Pets", icon = "pet", side = "left", order = 4 },

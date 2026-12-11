@@ -1,0 +1,13 @@
+{
+ "name": "Eclipse",
+ "voxels": 4745,
+ "faces": 2236,
+ "tris": 4472,
+ "colours": 21,
+ "atlas": 256,
+ "size_studs": [
+  5.12,
+  5.38,
+  8.35
+ ]
+}

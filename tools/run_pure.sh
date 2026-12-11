@@ -20,6 +20,7 @@ python3 tools/bundle.py "$1" "$OUT" \
   Game.Config.Balance=$C/Balance.luau \
   Game.Config.Rewards=$C/Rewards.luau \
   Game.Config.Shop=$C/Shop.luau \
+  Game.Config.Codes=$C/Codes.luau \
   Game.Formula=$S/Formula.luau \
   Game.Format=$S/Format.luau \
   LihFolk.Odds=src/lib/Odds.luau

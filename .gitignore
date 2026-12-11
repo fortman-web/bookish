@@ -2,3 +2,15 @@
 *.rbxlx
 *.rbxl.lock
 sourcemap.json
+
+# Python caches and Blender autosave backups
+__pycache__/
+*.pyc
+*.blend1
+
+# Downloaded tools and local-only references (not part of the game)
+luau-windows/
+*.zip
+References/
+Icon pack/
+Egg_Reference.png

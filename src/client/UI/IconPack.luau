@@ -45,5 +45,6 @@ return {
 	codes = "rbxassetid://120261351298714", -- Main/Codes
 	motion = "rbxassetid://87512228501498", -- Item/Coil (reduced motion setting)
 	scale = "rbxassetid://93291366601390", -- Main/Magnifying Glass (menu size setting)
+	index = "rbxassetid://93291366601390", -- Main/Magnifying Glass (Index launcher)
 	eye = "rbxassetid://101996573271867", -- Player/4 Players (others' effects setting)
 }

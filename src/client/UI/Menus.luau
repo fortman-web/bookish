@@ -4,7 +4,7 @@
 -- with the LihFolk controller (fit-to-screen scaling, one menu at a time,
 -- dimmer, gamepad focus, ButtonB to close).
 --
--- Menus.Define{ name, title, theme, icon, size?, headerAction?, dark?, hud?, build }
+-- Menus.Define{ name, title, theme, icon, size?, headerAction?, headerIcon?, dark?, hud?, build }
 --   build(window) fills window.body once and returns refresh() or nil.
 --   refresh() runs on open, and while open whenever the server state changes
 --   (throttled when only Aura/Wins move). Closed menus do no work.
@@ -40,6 +40,7 @@ function Menus.Define(options: { [string]: any }): Def
 		icon = options.icon,
 		size = options.size,
 		headerAction = options.headerAction,
+		headerIcon = options.headerIcon,
 		bodyGap = options.bodyGap,
 		dark = options.dark,
 	})

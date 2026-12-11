@@ -24,7 +24,7 @@ local GREY = Color3.fromHex("#B9B9C3")
 local GREY_EDGE = Color3.fromHex("#9C9CA6")
 local WHITE_EDGE = Color3.fromHex("#D9D9E0")
 local DARK = Color3.fromHex("#1F2023") -- props.dark body
-local DARK_TRANSPARENCY = 0.12
+local DARK_TRANSPARENCY = 0 -- solid: the HUD must not show through menus
 
 function StudWindow.new(props)
 	local design = props.size or Vector2.new(760, 520)
@@ -150,6 +150,28 @@ function StudWindow.new(props)
 		rightW += width + 8
 	end
 
+	-- Optional icon-only square button, the size of the X, left of the action
+	-- (headerIcon = { icon, color, onActivated }).
+	local iconButton = nil
+	if props.headerIcon then
+		local a = props.headerIcon
+		local s = Theme.Size.close
+		iconButton = C.Button({
+			name = "HeaderIcon",
+			text = "",
+			icon = a.icon,
+			iconSize = math.floor(s * 0.72),
+			color = a.color or "grey",
+			size = UDim2.fromOffset(s, s),
+			lip = 4,
+			studs = false,
+			order = 0,
+			parent = cluster,
+			onActivated = a.onActivated,
+		})
+		rightW += s + 8
+	end
+
 	local title = C.Text("title", props.title, {
 		parent = header,
 		align = "left",
@@ -238,6 +260,7 @@ function StudWindow.new(props)
 		closeButton = if close then { hit = close.root, root = close.root } else nil,
 		headerNote = headerNote,
 		headerActionButton = actionButton,
+		headerIconButton = iconButton,
 		fitScale = fitScale,
 		motionScale = motionScale,
 		loops = loops,

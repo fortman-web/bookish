@@ -1,0 +1,13 @@
+{
+ "name": "Cosmos",
+ "voxels": 4859,
+ "faces": 2410,
+ "tris": 4820,
+ "colours": 19,
+ "atlas": 256,
+ "size_studs": [
+  6.19,
+  6.19,
+  8.35
+ ]
+}

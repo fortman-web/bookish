@@ -1,7 +1,7 @@
 --!strict
 -- Worlds. Each world is one long lane of `Walls.PerWorld` walls with a hub at
 -- its start. Wall strength and rewards continue from the previous world
--- (global wall index), so World 2 wall 1 is stronger than World 1 wall 500.
+-- (global wall index), so World 2 wall 1 is stronger than World 1 wall 100.
 -- All the numbers that set the pace of the game live in Balance.luau.
 
 export type World = {
@@ -13,7 +13,7 @@ export type World = {
 	laneColor: Color3,
 	wallColor: Color3,
 	accentColor: Color3,
-	bossName: { string }, -- one per boss (every 50 walls)
+	bossName: { string }, -- one per boss (every 10 walls)
 }
 
 local Worlds: { World } = {

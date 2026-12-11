@@ -103,8 +103,8 @@ end
 local function buildDaily(window)
 	local body = window.body
 	local dailyInfo = Ui.text("body", "", { color = P.textMid, size = UDim2.new(1, 0, 0, 24), layoutOrder = 1, parent = body })
-	local rowA = Ui.row(body, 196, 2)
-	local rowB = Ui.row(body, 196, 3)
+	local rowA = Ui.row(body, 180, 2)
+	local rowB = Ui.row(body, 180, 3)
 	local dayCards = {}
 	for i, day in RewardsConfig.Daily do
 		local amount, icon = headline(day.rewards, nil)
@@ -116,7 +116,7 @@ local function buildDaily(window)
 			state = "locked",
 			featured = big,
 			tag = "BIG REWARD",
-			size = UDim2.fromOffset(if big then 324 else 156, 196),
+			size = UDim2.fromOffset(if big then 324 else 156, 180),
 			layoutOrder = i,
 			window = window,
 			parent = if i <= 4 then rowA else rowB,
@@ -228,7 +228,7 @@ function Rewards.Register()
 		title = "Daily Rewards",
 		theme = "daily",
 		icon = "daily",
-		size = Vector2.new(720, 560),
+		size = Vector2.new(720, 620), -- room for both card rows and the streak lines (no scrolling)
 		hud = { label = "Daily", icon = "daily", side = "topbar", order = 4 },
 		build = buildDaily,
 	})

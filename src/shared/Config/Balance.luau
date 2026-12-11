@@ -8,14 +8,16 @@
 local Balance = {}
 
 -- Walls -------------------------------------------------------------------
-Balance.WallsPerWorld = 500
-Balance.RoomEvery = 10 -- a checkpoint room after every 10th wall
-Balance.BossEvery = 50 -- every 50th wall is a boss
-Balance.WallBaseHP = 10
-Balance.WallGrowth = 1.0604 -- HP x1.0604 per wall (about x1.8 per room)
+-- 100 walls per world. Each wall is about as strong as five walls of the old
+-- 500-wall lane together, so a world takes roughly as long as before.
+Balance.WallsPerWorld = 100
+Balance.RoomEvery = 2 -- a reward room (Wins pad) after every 2nd wall
+Balance.BossEvery = 10 -- every 10th wall is a boss
+Balance.WallBaseHP = 56
+Balance.WallGrowth = 1.3415 -- HP x1.34 per wall (about x1.8 per Win Pad, x19 per boss)
 
 -- Boss HP = HP of that wall x BossHPMultiplier.
-Balance.BossHPMultiplier = 40
+Balance.BossHPMultiplier = 9
 Balance.BossTimeLimit = 60 -- seconds to defeat a boss before it resets
 Balance.BossAttackInterval = 3.2 -- seconds between boss slams
 Balance.BossTelegraph = 1.1 -- seconds of warning before a slam lands
@@ -27,15 +29,33 @@ Balance.BossTelegraphShrink = 0.06 -- later bosses warn slightly less (per boss)
 Balance.AttackInterval = 0.9 -- seconds between follower attacks, before upgrades
 Balance.MinAttackInterval = 0.15
 Balance.AttackRange = 13 -- studs between the player and the wall face
--- Damage per follower hit = current Aura x DamageFromAura x damage multipliers.
-Balance.DamageFromAura = 1
+
+-- Levels ------------------------------------------------------------------
+-- Aura is experience: your Level comes from the Aura you hold, and your Level
+-- sets your damage. Rebirth resets Aura, so it resets your Level to 1 too.
+-- Aura to go from level L to L+1 = LevelBase x LevelGrowth^(L-1), so each
+-- level costs a little more than the one before (+3.3% per level, x1.38 per
+-- 10 levels). Total Aura to reach level L = LevelBase x (LevelGrowth^(L-1) - 1) / (LevelGrowth - 1).
+Balance.LevelBase = 49
+Balance.LevelGrowth = 1.0327
+-- Damage per follower hit = LevelDamage(level) x damage multipliers, where
+-- LevelDamage(L) = DamageBase x (DamageGrowth^L - 1) / (DamageGrowth - 1):
+-- 49 at level 1, about 570 at 10, 6K at 50, 36K at 100. With the default
+-- numbers your damage is the Aura needed to reach your next level.
+Balance.DamageBase = 49
+Balance.DamageGrowth = 1.0327
 
 -- Wins --------------------------------------------------------------------
--- Room k (after wall 10k, global) pays RoomWinsBase x RoomWinsGrowth^(k-1).
-Balance.RoomWinsBase = 3
-Balance.RoomWinsGrowth = 1.32
-Balance.BossRoomMultiplier = 3 -- the room after a boss pays x3
-Balance.BossKillMultiplier = 9 -- defeating a boss pays x9 the room reward (3 x the boss room)
+-- Walls themselves pay nothing: Wins come from the reward pads (one every
+-- RoomEvery walls) and from bosses. Value of wall g (global index):
+-- WallWinsBase x WallWinsGrowth^(g-1). The pad in the room after wall g pays
+-- RoomWinsMultiplier x that, so each pad is worth more than the one before
+-- (no extra for the pad next to a boss). Beating a boss pays
+-- BossKillMultiplier x its wall's value, plus a chance at its Artifact.
+Balance.WallWinsBase = 1.0
+Balance.WallWinsGrowth = 1.1489
+Balance.RoomWinsMultiplier = 10
+Balance.BossKillMultiplier = 30
 
 -- Clicking ----------------------------------------------------------------
 Balance.MaxClicksPerSecond = 12 -- server accepts at most this many manual clicks per second
@@ -45,14 +65,14 @@ Balance.FreeAutoClicksPerSecond = 5 -- free Auto Clicker (group members)
 Balance.OPAutoClicksPerSecond = 15 -- OP Auto Clicker game pass: 3x the free one
 
 -- Rebirth -----------------------------------------------------------------
--- Aura needed for the next rebirth = RebirthBase x RebirthGrowth^rebirths.
--- Rebirth resets Aura only. Multiplier = 1 + rebirths (x1, x2, x3, ...).
-Balance.RebirthBase = 2_000
-Balance.RebirthGrowth = 1.38
+-- Rebirth needs Level RebirthLevelStep x (rebirths + 1): level 10 for the
+-- first, 20 for the second, 30 for the third, ... It resets Aura (and so your
+-- Level) only. Multiplier = 1 + rebirths (x1, x2, x3, ...).
+Balance.RebirthLevelStep = 10
 
 -- Training dummies (per world, 9 each) ------------------------------------
 export type Dummy = { rebirths: number, multiplier: number }
-Balance.DummyRadius = 11
+Balance.DummyHalfSize = 6 -- training pads are 12 x 12 squares
 Balance.Dummies = {
 	[1] = {
 		{ rebirths = 0, multiplier = 2 }, { rebirths = 1, multiplier = 4 }, { rebirths = 2, multiplier = 6 },
@@ -71,7 +91,7 @@ Balance.Dummies = {
 	},
 } :: { [number]: { Dummy } }
 
--- Trails: beat a world's final boss (wall 500) without taking a hit -------
+-- Trails: beat a world's final boss (wall 100) without taking a hit -------
 export type Trail = { id: string, name: string, world: number, aura: number, colors: { Color3 } }
 Balance.Trails = {
 	{ id = "SakuraTrail", name = "Sakura Petal Trail", world = 1, aura = 1.0, colors = { Color3.fromRGB(255, 180, 210), Color3.fromRGB(255, 255, 255) } },
@@ -102,7 +122,7 @@ Balance.Upgrades = {
 	{ id = "PetStorage", name = "Pet Storage", description = "Hold more pets.", maxLevel = 34, base = 200, growth = 1.85, perLevel = 10, format = "flat" },
 } :: { Upgrade }
 
-Balance.BaseWalkSpeed = 18
+Balance.BaseWalkSpeed = 21 -- Roblox default is 16
 Balance.MaxValue = 1e300 -- clamp for every currency before saving
 
 -- Title rolls -----------------------------------------------------------------

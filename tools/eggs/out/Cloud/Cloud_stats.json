@@ -1,0 +1,13 @@
+{
+ "name": "Cloud",
+ "voxels": 4902,
+ "faces": 2326,
+ "tris": 4652,
+ "colours": 14,
+ "atlas": 128,
+ "size_studs": [
+  5.65,
+  5.38,
+  8.08
+ ]
+}

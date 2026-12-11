@@ -5,8 +5,10 @@
 -- Local walls are solid for the local character only, which is what stops
 -- the player; the server separately puts anyone who slips past back.
 --
--- Walls are plain placeholder slabs (gameplay needs them to test). Bosses
--- have no generated model: put a Model named "Boss_<world>_<index>" in
+-- Each wall is a studded voxel rampart in the world's colour: staggered
+-- brick courses, stone pillars, battlements, glowing cracks and a dark HP
+-- plate. Only the core slab collides; the rest is decoration. Bosses have no
+-- generated model: put a Model named "Boss_<world>_<index>" in
 -- ReplicatedStorage/Assets/Walls and it stands behind the boss wall.
 
 local Debris = game:GetService("Debris")
@@ -40,7 +42,7 @@ local drawn: { [number]: Model } = {}
 
 local function wallColor(world: number, wall: number): Color3
 	local base = Config.Worlds[world].wallColor
-	-- Darker every 50 walls so progress is visible at a glance.
+	-- Darker after every boss so progress is visible at a glance.
 	local band = ((wall - 1) // Balance.BossEvery) / 10
 	return base:Lerp(Color3.fromRGB(30, 20, 40), band * 0.6)
 end
@@ -90,26 +92,126 @@ local function makeBoss(world: number, wall: number, at: Vector3): Model?
 	return nil
 end
 
+-- Studded voxel block (Plastic shows studs; the bottom gets inlets).
+local function stud(name: string, size: Vector3, cf: CFrame, color: Color3, parent: Instance, solid: boolean?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = Enum.Material.Plastic
+	p.TopSurface = Enum.SurfaceType.Studs
+	p.FrontSurface = Enum.SurfaceType.Studs
+	p.BackSurface = Enum.SurfaceType.Studs
+	p.LeftSurface = Enum.SurfaceType.Studs
+	p.RightSurface = Enum.SurfaceType.Studs
+	p.BottomSurface = Enum.SurfaceType.Inlet
+	if not solid then
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+	end
+	p.Parent = parent
+	return p
+end
+
+local INK = Color3.fromRGB(36, 30, 40)
+local STONE = Color3.fromRGB(206, 208, 220)
+local CRACK = Color3.fromRGB(255, 140, 50)
+
 local function makeWall(world: number, wall: number): Model
 	local at = Formula.WallPosition(world, wall)
 	local model = Instance.new("Model")
 	model.Name = `Wall{wall}`
 	local isBoss = Formula.IsBoss(wall)
-	local part = Instance.new("Part")
-	part.Name = "Wall"
-	part.Anchored = true
-	part.Size = Vector3.new(Formula.LaneWidth, WALL_HEIGHT, WALL_THICKNESS)
-	part.Position = at + Vector3.new(0, WALL_HEIGHT / 2, 0)
-	part.Color = if isBoss then Color3.fromRGB(58, 30, 70) else wallColor(world, wall)
-	part.Material = Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.Parent = model
-	model.PrimaryPart = part
+	local rng = Random.new(world * 100003 + wall)
+	local width = Formula.LaneWidth
+	local base = if isBoss then Color3.fromRGB(70, 36, 84) else wallColor(world, wall)
+	local light = base:Lerp(Color3.new(1, 1, 1), 0.18)
+	local dark = base:Lerp(Color3.new(0, 0, 0), 0.22)
+	local pillarColor = if isBoss then Color3.fromRGB(222, 52, 48) else base:Lerp(STONE, 0.55)
+	local frontZ = -WALL_THICKNESS / 2 -- the face toward the player (-Z)
+	local function cf(x: number, y: number, z: number): CFrame
+		return CFrame.new(at + Vector3.new(x, y, z))
+	end
+
+	-- Core slab: the only solid part (stops the local character).
+	-- The slab and plinth stop just inside the end pillars, so their ends never
+	-- share a plane with the pillar faces (flicker).
+	local core = stud("Wall", Vector3.new(width - 0.4, WALL_HEIGHT, WALL_THICKNESS), cf(0, WALL_HEIGHT / 2, 0), dark, model, true)
+	model.PrimaryPart = core
+
+	-- Plinth along the foot.
+	stud("WallFoot", Vector3.new(width - 0.2, 2, WALL_THICKNESS + 2), cf(0, 1, 0), dark:Lerp(Color3.new(0, 0, 0), 0.2), model)
+
+	-- Brick courses on the front: rows of 5 studs, staggered by half a brick,
+	-- each brick a shade of the wall colour with a small mortar gap.
+	local inner = width - 10 -- between the pillars
+	local brick = 8
+	local row = 0
+	local y = 2
+	while y < WALL_HEIGHT - 1 do
+		local h = math.min(5, WALL_HEIGHT - y)
+		local x = -inner / 2 - (if row % 2 == 1 then brick / 2 else 0)
+		while x < inner / 2 do
+			local x0, x1 = math.max(x, -inner / 2), math.min(x + brick, inner / 2)
+			if x1 - x0 > 1 then
+				local roll = rng:NextNumber()
+				local color = if roll < 0.25 then light elseif roll < 0.45 then dark else base
+				stud("Brick", Vector3.new(x1 - x0 - 0.4, h - 0.4, 0.8), cf((x0 + x1) / 2, y + h / 2, frontZ - 0.4), color, model)
+			end
+			x += brick
+		end
+		y += h
+		row += 1
+	end
+
+	-- Stone pillars at both ends with caps and a top block.
+	for _, side in { -1, 1 } do
+		local px = side * (width / 2 - 2.5)
+		stud("WallPillar", Vector3.new(5, WALL_HEIGHT + 4, WALL_THICKNESS + 3), cf(px, (WALL_HEIGHT + 4) / 2, 0), pillarColor, model)
+		stud("WallPillarCap", Vector3.new(6.4, 1.6, WALL_THICKNESS + 4.4), cf(px, WALL_HEIGHT + 4.8, 0), INK, model)
+		stud("WallPillarTop", Vector3.new(3, 3, 3), cf(px, WALL_HEIGHT + 7.1, 0), if isBoss then Color3.fromRGB(255, 196, 60) else light, model)
+	end
+
+	-- Battlements along the top.
+	local merlons = 5
+	for i = 1, merlons do
+		local x = -inner / 2 + (i - 0.5) * inner / merlons
+		stud("Merlon", Vector3.new(4, 3.6, WALL_THICKNESS + 0.6), cf(x, WALL_HEIGHT + 1.8, 0), if i % 2 == 0 then light else base, model)
+	end
+
+	-- Glowing cracks: it is meant to break.
+	for k = 1, 3 do
+		local x = rng:NextNumber(-inner / 2 + 4, inner / 2 - 4)
+		local yy = if rng:NextNumber() < 0.5 then rng:NextNumber(5, 9) else rng:NextNumber(26, 30)
+		local len = rng:NextNumber(4, 8)
+		local crack = stud("Crack", Vector3.new(len, 0.6, 0.3), cf(x, yy, frontZ - 0.95 - k * 0.04) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-50, 50))), if isBoss then Color3.fromRGB(255, 80, 60) else CRACK, model)
+		crack.Material = Enum.Material.Neon
+	end
+
+	-- HP plate: a dark sign framed in ink (gold on bosses).
+	-- Bosses also show the Wins their kill pays (walls pay nothing; the
+	-- reward pads do).
+	local plateH = if isBoss then 15 else 11
+	stud("PlateFrame", Vector3.new(28, plateH + 2, 0.6), cf(0, 17, frontZ - 1.1), if isBoss then Color3.fromRGB(255, 196, 60) else INK, model)
+	local plate = stud("Plate", Vector3.new(26, plateH, 0.4), cf(0, 17, frontZ - 1.5), Color3.fromRGB(31, 27, 61), model)
+	plate.FrontSurface = Enum.SurfaceType.Smooth
 	local hp = Formula.WallHP(world, wall)
-	surfaceText(part, Enum.NormalId.Front, {
+	local lines = {
 		if isBoss then `BOSS {Formula.BossIndex(wall)}` else `WALL {wall}`,
 		`{Format.Number(hp)} HP`,
-	}, if isBoss then Ui.Theme.Roles.danger.top else Color3.new(1, 1, 1))
+	}
+	if isBoss then
+		table.insert(lines, `+{Format.Number(Formula.BossKillWins(world, wall))} WINS`)
+	end
+	local gui = surfaceText(plate, Enum.NormalId.Front, lines, if isBoss then Ui.Theme.Roles.danger.top else Color3.new(1, 1, 1))
+	local winsLine = gui:FindFirstChild("Line3")
+	if winsLine and winsLine:IsA("TextLabel") then
+		winsLine.TextColor3 = Color3.fromRGB(255, 210, 60)
+		winsLine.Size = UDim2.new(0.8, 0, 0, 56)
+	end
 	model:SetAttribute("MaxHp", hp)
 	if isBoss then
 		local boss = makeBoss(world, wall, at - Vector3.new(0, 0, 10))
@@ -123,8 +225,8 @@ local function makeWall(world: number, wall: number): Model
 end
 
 local function setWallText(model: Model, fraction: number)
-	local part = model.PrimaryPart
-	local gui = part and part:FindFirstChildOfClass("SurfaceGui")
+	local plate = model:FindFirstChild("Plate")
+	local gui = plate and plate:FindFirstChildOfClass("SurfaceGui")
 	local line = gui and gui:FindFirstChild("Line2")
 	if line then
 		line.Text = `{Format.Number(((model:GetAttribute("MaxHp") :: number?) or 0) * fraction)} HP`
@@ -138,14 +240,24 @@ local function shatter(model: Model)
 		return
 	end
 	local origin = part.Position
-	local color = part.Color
+	local colors = {}
+	for _, child in model:GetChildren() do
+		if child.Name == "Brick" and child:IsA("BasePart") then
+			table.insert(colors, child.Color)
+		end
+	end
+	if #colors == 0 then
+		table.insert(colors, part.Color)
+	end
 	model:Destroy()
 	Ui.sound("Break", 0.6)
-	for _ = 1, 10 do
+	for _ = 1, 14 do
 		local chunk = Instance.new("Part")
 		chunk.Size = Vector3.new(math.random(3, 6), math.random(3, 6), 2)
-		chunk.Color = color
-		chunk.Material = Enum.Material.SmoothPlastic
+		chunk.Color = colors[math.random(1, #colors)]
+		chunk.Material = Enum.Material.Plastic
+		chunk.TopSurface = Enum.SurfaceType.Studs
+		chunk.FrontSurface = Enum.SurfaceType.Studs
 		chunk.CanCollide = false
 		chunk.CanQuery = false
 		chunk.Position = origin + Vector3.new(math.random(-18, 18), math.random(-12, 12), 0)
@@ -268,12 +380,12 @@ function Walls.Mount()
 		local part = model.PrimaryPart
 		if part then
 			Walls.Hit:Fire(part.Position - Vector3.new(0, 0, WALL_THICKNESS / 2), fraction <= 0)
-			-- Quick shake.
-			local base = part.CFrame
-			part.CFrame = base * CFrame.new(math.random(-3, 3) / 10, 0, 0)
+			-- Quick shake (the whole model).
+			local base = model:GetPivot()
+			model:PivotTo(base * CFrame.new(math.random(-3, 3) / 10, 0, 0))
 			task.delay(0.05, function()
-				if part.Parent then
-					part.CFrame = base
+				if model.Parent then
+					model:PivotTo(base)
 				end
 			end)
 		end

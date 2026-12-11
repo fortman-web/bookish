@@ -51,7 +51,7 @@ for wall = 1, Balance.WallsPerWorld do
 	lastZ = z
 end
 check("walls strictly ordered and spaced", layoutOk)
-check("boss arena adds space", Formula.WallZ(50) - Formula.WallZ(49) >= Formula.WallSpacing + Formula.BossArenaLength)
+check("boss arena adds space", Formula.WallZ(Balance.BossEvery) - Formula.WallZ(Balance.BossEvery - 1) >= Formula.WallSpacing + Formula.BossArenaLength)
 check("portal after last room", Formula.PortalZ() > Formula.RoomZ(Balance.WallsPerWorld))
 check("lane under part limits per segment", Formula.LaneEndZ() > 0)
 
@@ -68,14 +68,24 @@ for w = 1, #Config.Worlds do
 		for slot = 1, #eggs do
 			local e = Formula.EggPosition(w, slot, #eggs)
 			local dist = math.sqrt((d.X - e.X) ^ 2 + (d.Z - e.Z) ^ 2)
-			check(("world %d dummy %d clear of egg %d"):format(w, i, slot), dist > Balance.DummyRadius + 6, dist)
+			check(("world %d dummy %d clear of egg %d"):format(w, i, slot), dist > Balance.DummyHalfSize * 1.5 + 6, dist)
+			check(("world %d egg %d left of the path"):format(w, slot), e.X - Formula.WorldOrigin(w).X > 20)
 		end
-		check(("world %d dummy %d inside hub"):format(w, i), math.abs(d.X - Formula.WorldOrigin(w).X) + Balance.DummyRadius < 70)
+		local x = d.X - Formula.WorldOrigin(w).X
+		check(("world %d dummy %d right of the path"):format(w, i), x + Balance.DummyHalfSize < -13, x)
+		check(("world %d dummy %d inside hub"):format(w, i), math.abs(x) + Balance.DummyHalfSize + 1 < Formula.HubHalfWidth)
+		check(("world %d dummy %d detects its own pad"):format(w, i), Formula.OnDummyPad(d, d + Vector3.new(Balance.DummyHalfSize, 3, -Balance.DummyHalfSize)))
+		for j in Formula.Dummies(w) do
+			if j ~= i then
+				check(("world %d dummy %d pad apart from %d"):format(w, i, j), not Formula.OnDummyPad(d, Formula.DummyPosition(w, j)))
+			end
+		end
 	end
 end
 
 -- Walls, rewards ---------------------------------------------------------
-local hpOk, winsOk = true, true
+local hpOk, roomOk = true, true
+local lastRoom = 0
 for world = 1, #Config.Worlds do
 	for wall = 2, Balance.WallsPerWorld do
 		if not Formula.IsBoss(wall) and not Formula.IsBoss(wall - 1) then
@@ -84,22 +94,51 @@ for world = 1, #Config.Worlds do
 			end
 		end
 	end
-	for wall = 20, Balance.WallsPerWorld, 10 do
-		if not Formula.IsBoss(wall) and not Formula.IsBoss(wall - 10) and Formula.RoomWins(world, wall) <= Formula.RoomWins(world, wall - 10) then
-			winsOk = false
+	-- Every reward room pays more than the one before it, across worlds too.
+	for wall = Balance.RoomEvery, Balance.WallsPerWorld, Balance.RoomEvery do
+		local wins = Formula.RoomWins(world, wall)
+		if wins <= lastRoom then
+			roomOk = false
 		end
+		lastRoom = wins
 	end
 end
 check("wall HP grows", hpOk)
-check("room wins grow", winsOk)
-check("world 2 wall 1 > world 1 wall 499", Formula.WallHP(2, 1) > Formula.WallHP(1, 499))
-check("boss much stronger", Formula.WallHP(1, 50) > 20 * Formula.WallHP(1, 49))
-check("boss kill = 3x boss room", math.abs(Formula.BossKillWins(1, 50) - 3 * Formula.RoomWins(1, 50)) <= 3)
+check("each room pays more than the last", roomOk)
+check("100 walls, boss every 10, pad every 2", Balance.WallsPerWorld == 100 and Formula.IsBoss(10) and not Formula.IsBoss(9) and Formula.IsRoom(2) and not Formula.IsRoom(3))
+check("world 2 wall 1 > world 1 wall 99", Formula.WallHP(2, 1) > Formula.WallHP(1, 99))
+check("boss much stronger", Formula.WallHP(1, 10) > 5 * Formula.WallHP(1, 9))
+check("boss kill pays more than its room", Formula.BossKillWins(1, 10) > Formula.RoomWins(1, 10))
 check("values finite at the end", Formula.WallHP(#Config.Worlds, Balance.WallsPerWorld) < 1e300)
 
 -- Rebirth ----------------------------------------------------------------
 check("rebirth multiplier table", Formula.RebirthMultiplier(0) == 1 and Formula.RebirthMultiplier(5) == 6)
 check("rebirth cost grows", Formula.RebirthCost(10) > Formula.RebirthCost(9))
+check("rebirth needs level 10, 20, 30", Formula.RebirthLevel(0) == 10 and Formula.RebirthLevel(1) == 20 and Formula.RebirthLevel(2) == 30)
+
+-- Levels -----------------------------------------------------------------
+check("no Aura is level 1", Formula.Level(0) == 1 and Formula.Level(-5) == 1 and Formula.Level(0 / 0) == 1)
+check("level 1 needs 0 Aura, level 2 needs LevelBase", Formula.LevelAura(1) == 0 and math.abs(Formula.LevelAura(2) - Balance.LevelBase) < 1e-9)
+local levelOk, stepOk, lastStep = true, true, 0
+for level = 1, 3000 do
+	local need = Formula.LevelAura(level)
+	if Formula.Level(need) ~= level or (level > 1 and Formula.Level(need * (1 - 1e-12)) ~= level - 1) then
+		levelOk = false
+	end
+	local step = Formula.LevelAura(level + 1) - need
+	if step <= lastStep then
+		stepOk = false
+	end
+	lastStep = step
+end
+check("Level and LevelAura agree at every boundary (1..3000)", levelOk)
+check("each level needs more Aura than the last", stepOk)
+check("level finite at max Aura", Formula.Level(Balance.MaxValue) > 3000 and Formula.Level(Balance.MaxValue) < 1e6)
+check("damage grows with level", Formula.LevelDamage(2) > Formula.LevelDamage(1) and Formula.LevelDamage(1) > 0)
+check("level 1 breaks wall 1 in a few hits", math.ceil(Formula.WallHP(1, 1) / Formula.LevelDamage(1)) <= 3)
+check("CanRebirth at exactly the level", Formula.CanRebirth(Formula.LevelAura(10), 0) and not Formula.CanRebirth(Formula.LevelAura(10) - 1, 0))
+local f, into, span = Formula.LevelProgress(Formula.LevelAura(5) + 1)
+check("level progress", f > 0 and f < 1 and math.abs(into - 1) < 1e-6 and span > 0)
 
 -- Stats ------------------------------------------------------------------
 local data = {
@@ -111,11 +150,12 @@ local data = {
 local s = Formula.Stats(data, { now = 100, passes = {} })
 check("pets add (two x1.5 = x2)", math.abs(s.pets - 2) < 1e-9, s.pets)
 check("rebirth x3", s.rebirth == 3)
-check("title x1.35", math.abs(s.title - 1.35) < 1e-9)
-check("artifact +80%", math.abs(s.artifactAura - 1.8) < 1e-9)
+local roninAura = Config.Titles.ById.Ronin.aura
+check("title bonus from config", math.abs(s.title - roninAura) < 1e-9, s.title)
+check("artifact +150%", math.abs(s.artifactAura - 2.5) < 1e-9)
 check("aura upgrade +100%", math.abs(s.upgradeAura - 2) < 1e-9)
 check("boost active", s.boostAura == 2)
-local expected = 6 * 3 * 2 * 1.35 * 1.8 * 2 * 2
+local expected = 6 * 3 * 2 * roninAura * 2.5 * 2 * 2
 check("per click multiplies categories", math.abs(s.perClick - expected) < 1e-6, s.perClick .. " vs " .. expected)
 local s2 = Formula.Stats(data, { now = 300, passes = { DoubleAura = true, ExtraPets = true } })
 check("boost expired", s2.boostAura == 1)

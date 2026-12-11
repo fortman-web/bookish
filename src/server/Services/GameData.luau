@@ -36,7 +36,7 @@ local statsCache: { [Player]: Formula.Stats } = {}
 local snapshotDue: { [Player]: boolean } = {}
 local passOwnership: { [Player]: { [string]: boolean } } = {}
 local statePush: Net.Push? = nil
-local leaderstatsOf: { [Player]: { Aura: StringValue, Wins: StringValue, Rebirths: IntValue } } = {}
+local leaderstatsOf: { [Player]: { Level: IntValue, Aura: StringValue, Wins: StringValue, Rebirths: IntValue } } = {}
 
 local SNAPSHOT_INTERVAL = 0.25
 
@@ -131,6 +131,7 @@ GameData.Clamp = clamp
 local function setAttributes(player: Player, data: { [string]: any })
 	local stats = GameData.Stats(player)
 	player:SetAttribute("Aura", data.Aura)
+	player:SetAttribute("Level", Formula.Level(data.Aura))
 	player:SetAttribute("Wins", data.Wins)
 	player:SetAttribute("Rebirths", data.Rebirths)
 	player:SetAttribute("World", data.World)
@@ -156,6 +157,7 @@ local function setAttributes(player: Player, data: { [string]: any })
 
 	local stat = leaderstatsOf[player]
 	if stat then
+		stat.Level.Value = Formula.Level(data.Aura)
 		stat.Aura.Value = Format.Number(data.Aura)
 		stat.Wins.Value = Format.Number(data.Wins)
 		stat.Rebirths.Value = data.Rebirths
@@ -179,13 +181,16 @@ function GameData.Changed(player: Player, full: boolean?)
 		end
 	end
 	-- Numbers: cheap attribute writes (only changed values replicate).
+	local level = Formula.Level(data.Aura)
 	player:SetAttribute("Aura", data.Aura)
+	player:SetAttribute("Level", level)
 	player:SetAttribute("Wins", data.Wins)
 	if full then
 		setAttributes(player, data)
 	else
 		local stat = leaderstatsOf[player]
 		if stat then
+			stat.Level.Value = level
 			stat.Aura.Value = Format.Number(data.Aura)
 			stat.Wins.Value = Format.Number(data.Wins)
 		end
@@ -264,6 +269,10 @@ end
 local function makeLeaderstats(player: Player)
 	local folder = Instance.new("Folder")
 	folder.Name = "leaderstats"
+	local level = Instance.new("IntValue")
+	level.Name = "Level"
+	level.Value = 1
+	level.Parent = folder
 	local aura = Instance.new("StringValue")
 	aura.Name = "Aura"
 	aura.Parent = folder
@@ -274,7 +283,7 @@ local function makeLeaderstats(player: Player)
 	rebirths.Name = "Rebirths"
 	rebirths.Parent = folder
 	folder.Parent = player
-	leaderstatsOf[player] = { Aura = aura, Wins = wins, Rebirths = rebirths }
+	leaderstatsOf[player] = { Level = level, Aura = aura, Wins = wins, Rebirths = rebirths }
 end
 
 -- Repairs values a bad write or old version could leave behind.
@@ -282,6 +291,14 @@ local function sanitize(data: { [string]: any })
 	data.World = math.clamp(math.floor(tonumber(data.World) or 1), 1, #Config.Worlds)
 	data.MaxWorld = math.clamp(math.floor(tonumber(data.MaxWorld) or 1), 1, #Config.Worlds)
 	data.World = math.min(data.World, data.MaxWorld)
+	-- Worlds went from 500 walls to 100 (each new wall = five old ones): scale
+	-- saved progress once so players keep their place in the world.
+	if data.WallLayout ~= 2 then
+		for w = 1, data.MaxWorld do
+			data.MaxWall[w] = (tonumber(data.MaxWall[w]) or 0) // 5
+		end
+		data.WallLayout = 2
+	end
 	for w = 1, data.MaxWorld do
 		data.MaxWall[w] = math.clamp(tonumber(data.MaxWall[w]) or 0, 0, Balance.WallsPerWorld)
 	end

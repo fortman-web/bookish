@@ -53,8 +53,9 @@ local PASS_STYLE = {
 	ExtraPets = { from = "#A6F56E", to = "#22B55A", icon = "pet", text = "Equip [+2] more pets!" },
 	OPAutoClicker = { from = "#E79BFF", to = "#8B4DFF", icon = "opauto", text = "Auto click [3x] faster!" },
 	VIP = { from = "#FF6FD8", via = "#8B5CFF", to = "#38C6FF", icon = "crown", text = "[x1.25] Aura, a gold name and the VIP tag!" },
+	AutoRebirth = { from = "#FF8A8A", to = "#E0284F", icon = "rebirth", text = "Rebirth [automatically] as soon as you can! Toggle it in the Rebirth menu." },
 }
-local PASS_ROWS = { { "DoubleAura", "FastAttack" }, { "ExtraPets", "OPAutoClicker" }, { "VIP" } }
+local PASS_ROWS = { { "DoubleAura", "FastAttack" }, { "ExtraPets", "OPAutoClicker" }, { "AutoRebirth" }, { "VIP" } }
 local BOOSTS = { "AuraBoost30", "AuraBoost1h", "AuraBoost3h" }
 
 ---------------------------------------------------------------------------

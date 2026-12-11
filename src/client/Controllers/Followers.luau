@@ -222,7 +222,7 @@ function Followers.Mount()
 			end
 			local count = #entry.pets
 			for i, pet in entry.pets do
-				local offsetX = (i - (count + 1) / 2) * 3
+				local offsetX = (i - (count + 1) / 2) * 3.6
 				local target = flat * CFrame.new(offsetX, -1.4 + math.sin(now * 4 + i) * 0.35, 6 + (i % 2) * 2)
 				local was = current[pet] or target
 				local cf = lerpCFrame(was, target, alpha)

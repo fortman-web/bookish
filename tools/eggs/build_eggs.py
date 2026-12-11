@@ -1,4 +1,4 @@
-"""Voxel "stud" eggs for Anime Aura Walls (world 1: Sakura Village).
+"""Voxel "stud" eggs for Anime Aura Walls (all three worlds plus the paid Celestial egg).
 
 Every egg is a grid of small cubes. Each visible cube face shows one embossed
 stud from a generated texture atlas, so the eggs match the stud UI.
@@ -421,6 +421,264 @@ DESIGNS = {
     "Shrine": design_shrine,
     "Shogun": design_shogun,
 }
+
+
+# ---------------------------------------------------------------- world 2 / 3 / paid designs
+
+def _gradient(g, top, mid, low, t_top=0.72, t_low=0.22):
+    for (i, j, k) in g.vox:
+        _, t = g.surface_info(i, j, k)
+        g.vox[(i, j, k)] = top if t > t_top else (low if t < t_low else mid)
+
+
+def _band(g, t_mid, half, colour_fn, steps=1):
+    """Raised horizontal band round the egg; colour_fn(theta, i, j, k) -> colour or None."""
+    for (i, j, k) in g.shell():
+        theta, t = g.surface_info(i, j, k)
+        if abs(t * H - t_mid * H) < half:
+            col = colour_fn(theta, i, j, k)
+            if col is None:
+                continue
+            g.vox[(i, j, k)] = col
+            if steps:
+                g.raise_out(i, j, k, col, steps, horizontal=True)
+
+
+def _specks(g, colours, rate, lo=0.1, hi=0.92, salt=17):
+    for (i, j, k) in g.shell():
+        _, t = g.surface_info(i, j, k)
+        if lo < t < hi and h01(i, j, k, salt) < rate:
+            g.vox[(i, j, k)] = colours[int(h01(i, j, k, salt + 1) * len(colours)) % len(colours)]
+
+
+def design_cloud(g):
+    sky_top = rgb(196, 226, 255)
+    sky = rgb(150, 200, 255)
+    sky_low = rgb(110, 168, 240)
+    cloud = rgb(255, 255, 255)
+    cloud_lo = rgb(226, 236, 250)
+    _gradient(g, sky_top, sky, sky_low)
+    # puffy cloud ring: a wavy raised band whose height bobs round the egg
+    for (i, j, k) in g.shell():
+        theta, t = g.surface_info(i, j, k)
+        wave = 0.06 * math.cos(theta * 5)
+        if 0.24 + wave < t < 0.36 + wave + 0.04 * max(0, math.cos(theta * 5)):
+            col = cloud if h01(i, j, k, 4) < 0.7 else cloud_lo
+            g.vox[(i, j, k)] = col
+            g.raise_out(i, j, k, col, 1)
+    # small drifting clouds up high
+    puff = [
+        ".CC.",
+        "CCCC",
+    ]
+    for th, t in ((0.4, 0.66), (2.4, 0.6), (-1.9, 0.7)):
+        stamp(g, g.shell(), puff, {"C": cloud}, th, t, raise_steps=1)
+    topper = [
+        "..CC...",
+        ".CCCCC.",
+        "CCCCCCC",
+        ".cccccc",
+    ]
+    upright(g, topper, {"C": cloud, "c": cloud_lo}, 3)
+
+
+def design_thunder(g):
+    gold_top = rgb(255, 236, 120)
+    gold = rgb(255, 214, 60)
+    storm = rgb(70, 76, 110)
+    storm_lo = rgb(48, 52, 80)
+    bolt = rgb(255, 255, 220)
+    cyan = rgb(120, 232, 255)
+    for (i, j, k) in g.vox:
+        _, t = g.surface_info(i, j, k)
+        g.vox[(i, j, k)] = gold_top if t > 0.75 else (gold if t > 0.42 else (storm if t > 0.15 else storm_lo))
+    # zig-zag lightning band on the boundary
+    for (i, j, k) in g.shell():
+        theta, t = g.surface_info(i, j, k)
+        a = (theta + math.pi) / (2 * math.pi) * 10
+        zig = abs((a % 1) - 0.5) * 2          # 0..1 triangle wave
+        if abs(t - (0.38 + 0.08 * zig)) < 0.035:
+            g.vox[(i, j, k)] = bolt
+            g.raise_out(i, j, k, bolt, 1)
+    _specks(g, [cyan], 0.03, lo=0.12, hi=0.36)
+    topper = [
+        "...BBB",
+        "..BBB.",
+        ".BBBBB",
+        "...BB.",
+        "..BB..",
+        "..B...",
+    ]
+    upright(g, topper, {"B": gold}, 2)
+
+
+def design_tempest(g):
+    deep = rgb(70, 110, 230)
+    blue = rgb(110, 160, 255)
+    pale = rgb(170, 205, 255)
+    wind = rgb(240, 250, 255)
+    wind_c = rgb(140, 240, 255)
+    _gradient(g, pale, blue, deep)
+    # three swirling wind ribbons spiralling up
+    for (i, j, k) in g.shell():
+        theta, t = g.surface_info(i, j, k)
+        period = 11.0 * S
+        s = (t * H * 1.0 + (theta / (2 * math.pi)) * period * 3) % period
+        if 0.1 < t < 0.9 and s < 1.3:
+            col = wind if h01(i, j, k, 9) < 0.75 else wind_c
+            g.vox[(i, j, k)] = col
+            g.raise_out(i, j, k, col, 1)
+    topper = [
+        "WWWWWWW",
+        ".WWWWW.",
+        "..WWW..",
+        "...W...",
+        "..W....",
+    ]
+    upright(g, topper, {"W": wind}, 2)
+
+
+def design_rift(g):
+    violet_top = rgb(170, 110, 255)
+    violet = rgb(120, 60, 200)
+    violet_low = rgb(70, 30, 130)
+    crack = rgb(120, 255, 240)
+    crack_hi = rgb(220, 255, 250)
+    _gradient(g, violet_top, violet, violet_low, t_top=0.75, t_low=0.25)
+    # glowing cracks: random-walk lines across the surface
+    shell = set(g.shell())
+    for n in range(7):
+        th = -math.pi + n * (2 * math.pi / 7) + 0.3
+        t = 0.2 + 0.6 * h01(n, 3, 5, 21)
+        for step in range(sv(20)):
+            zc = t * H
+            rc = egg_radius(zc)
+            x, y = math.sin(th) * rc, -math.cos(th) * rc
+            i, j, k = int(round(x + g.c)), int(round(y + g.c)), int(zc)
+            best = None
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    if (i + di, j + dj, k) in shell:
+                        best = (i + di, j + dj, k)
+            if best:
+                g.vox[best] = crack_hi if step % 4 == 0 else crack
+            th += 0.12 * (1 if h01(n, step, 1, 22) < 0.5 else -0.6)
+            t += 0.03 * (1 if h01(n, step, 2, 23) < 0.6 else -1)
+            t = min(0.85, max(0.12, t))
+    topper = [
+        "..C..",
+        ".CcC.",
+        ".CcC.",
+        "CCcCC",
+        ".CCC.",
+    ]
+    upright(g, topper, {"C": crack, "c": crack_hi}, 2)
+
+
+def design_eclipse(g):
+    night = rgb(40, 34, 70)
+    night_lo = rgb(26, 22, 48)
+    night_top = rgb(60, 52, 100)
+    gold = rgb(255, 206, 72)
+    gold_dk = rgb(214, 150, 40)
+    disc = rgb(16, 14, 28)
+    _gradient(g, night_top, night, night_lo, t_top=0.78, t_low=0.2)
+    _specks(g, [rgb(255, 240, 200)], 0.02)
+    # gold ring band (two blocks proud)
+    _band(g, 0.3, 0.6, lambda th, i, j, k: gold if int((th + math.pi) / (2 * math.pi) * sv(40)) % 3 else gold_dk, 1)
+    # eclipse emblem on the front: dark disc in a gold corona
+    sun = [
+        "..GGG..",
+        ".GDDDG.",
+        "GDDDDDG",
+        "GDDDDDG",
+        "GDDDDDG",
+        ".GDDDG.",
+        "..GGG..",
+    ]
+    stamp(g, g.shell(), sun, {"G": gold, "D": disc}, 0.0, 0.58, raise_steps=1)
+    topper = [
+        ".GGG.",
+        "GG...",
+        "G....",
+        "GG...",
+        ".GGG.",
+    ]
+    upright(g, topper, {"G": gold}, 2)
+
+
+def design_cosmos(g):
+    teal = rgb(70, 230, 210)
+    violet = rgb(110, 70, 220)
+    deep = rgb(40, 30, 110)
+    ring = rgb(255, 220, 120)
+    ring_lo = rgb(230, 170, 80)
+    for (i, j, k) in g.vox:
+        _, t = g.surface_info(i, j, k)
+        g.vox[(i, j, k)] = teal if t > 0.7 else (violet if t > 0.35 else deep)
+    _specks(g, [rgb(255, 255, 255), rgb(255, 240, 160)], 0.05, lo=0.05, hi=0.95)
+    # planet ring: a flat ring two blocks proud, slightly tilted
+    for (i, j, k) in g.shell():
+        theta, t = g.surface_info(i, j, k)
+        tilt = 0.05 * math.sin(theta)
+        if abs(t - (0.46 + tilt)) < 0.03:
+            col = ring if int((theta + math.pi) * 6) % 2 else ring_lo
+            g.vox[(i, j, k)] = col
+            g.raise_out(i, j, k, col, sv(3), horizontal=True)
+    topper = [
+        "...S...",
+        "..SSS..",
+        "SSSSSSS",
+        ".SSSSS.",
+        "..S.S..",
+    ]
+    upright(g, topper, {"S": ring}, 2)
+
+
+def design_celestial(g):
+    cream_top = rgb(255, 252, 236)
+    cream = rgb(255, 240, 200)
+    gold_low = rgb(255, 200, 90)
+    gold = rgb(255, 206, 72)
+    gold_dk = rgb(220, 150, 40)
+    white = rgb(255, 255, 255)
+    _gradient(g, cream_top, cream, gold_low, t_top=0.7, t_low=0.2)
+    _band(g, 0.2, 0.6, lambda th, i, j, k: gold, 1)
+    # gold stars round the middle
+    star = [
+        "..S..",
+        ".SSS.",
+        "SSSSS",
+        ".S.S.",
+    ]
+    for n in range(5):
+        stamp(g, g.shell(), star, {"S": gold}, -math.pi + (n + 0.5) * (2 * math.pi / 5), 0.48, raise_steps=1)
+    # little white wings on the sides
+    wing = [
+        "WWW.",
+        "WWWW",
+        ".WWW",
+        "..WW",
+    ]
+    for th in (math.pi / 2, -math.pi / 2):
+        stamp(g, g.shell(), wing, {"W": white}, th, 0.7, raise_steps=1)
+    halo = [
+        ".GGGGG.",
+        "G.....G",
+        ".GGGGG.",
+    ]
+    upright(g, halo, {"G": gold_dk}, 2)
+
+
+DESIGNS.update({
+    "Cloud": design_cloud,
+    "Thunder": design_thunder,
+    "Tempest": design_tempest,
+    "Rift": design_rift,
+    "Eclipse": design_eclipse,
+    "Cosmos": design_cosmos,
+    "Celestial": design_celestial,
+})
 
 
 # ---------------------------------------------------------------- atlas

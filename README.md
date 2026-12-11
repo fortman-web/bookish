@@ -1,6 +1,6 @@
 # Anime Aura Walls: a "+1" wall-breaking simulator for Roblox
 
-This is an anime-themed incremental simulator in the "+1" genre. You click to gain Aura, and your heroes smash walls with it. You climb 500 walls per world, beat a boss every 50 walls, and claim Wins at checkpoint rooms. Wins buy heroes, eggs, title rolls and upgrades. Rebirths unlock stronger training dummies, and clearing a world opens the next.
+This is an anime-themed incremental simulator in the "+1" genre. You click to gain Aura, Aura raises your Level, and your Level sets how hard your heroes smash walls. You climb 100 walls per world, claim Wins at a Win Pad after every 2 walls, and beat a boss every 10 walls. Wins buy heroes, eggs, title rolls and upgrades. Rebirths unlock stronger training dummies, and clearing a world opens the next.
 
 Everything is built in code (Luau + [Rojo](https://rojo.space)). The map is a clean, generated blockout and all UI uses the **LihFolk UI kit** ("Ink and Candy", `src/ui`). There are **no placeholder models**: heroes, pets, bosses and training dummies show nothing in the world until real models are added, but every system works and shows in the menus (initials tiles stand in for portraits). Real models and icons drop in by name (see [Adding art and sound](#adding-art-and-sound)).
 
@@ -37,12 +37,12 @@ Before pressing Play:
 |---|---|
 | Click anywhere | +Aura per click (set by your best hero, multiplied by everything else). There is also a free "+1 every second" tick. |
 | Stand on a training pad while clicking | x2 to x100 Aura in World 1 (up to x40,000 in World 3). Each pad needs a number of rebirths. |
-| Walk into the lane | Your hero auto-attacks the next wall. Damage = your current Aura x damage bonuses. |
-| Every 10 walls | A checkpoint room. Step on the green pad to claim its Wins; the run ends and you return to the start line. |
-| Warp pad / Worlds menu | Start a run from any checkpoint you have reached, so you farm the furthest rooms. |
-| Every 50 walls | A boss with a 60 s timer. It slams red circles at you; dodge them. Kills pay 3x the boss room, with a chance of an **Artifact**. |
-| Wall 500 | The world's final boss. Beat it **without taking a hit** for that world's **Trail**. The portal to the next world opens. |
-| Rebirth | Costs your Aura (it resets to 0). Permanent multiplier x(1 + rebirths). Unlocks dummies. |
+| Walk into the lane | Your hero auto-attacks the next wall. Damage is set by your Level (x damage bonuses). Walls themselves pay nothing. |
+| Every 2 walls | A Win Pad on the side of the road. Step on it to claim its Wins (each pad pays more than the last); the run ends and you return to the start line. |
+| Every 10 walls | A boss with a 60 s timer. It slams red circles at you; dodge them. Kills pay Wins (3x the pad after it, shown on the boss sign) with a chance of an **Artifact**. |
+| Wall 100 | The world's final boss. Beat it **without taking a hit** for that world's **Trail**. The portal to the next world opens. |
+| Level | Aura is experience. Each level needs a little more Aura than the last (+3.3% per level). Your Level sets your damage. |
+| Rebirth | Needs Level 10, then 20, 30, ... Resets your Aura and Level. Permanent multiplier x(1 + rebirths). Unlocks dummies. |
 
 **Spending Wins:** heroes (bought in order, no skipping), eggs (pets give Aura only), title rolls (with Auto Roll), and 8 upgrades (Aura, Wins, Damage, Attack Speed, Walk Speed, Egg Luck, Title Luck, Pet Storage).
 
@@ -62,7 +62,7 @@ The HUD, the click handler and the combat loop all read the same `Formula.Stats`
 - **The "+1" genre** sits in the incremental-simulator category, for example *+1 Strength Per Punch* (punch dummies for strength, break walls) and *Every Second You Get +1 Strength* (wins from training). Some changes came from that:
   - The passive "+1 every second" tick.
   - Room claims that return you to the start, so the farming loop repeats.
-  - Checkpoint warps, so the loop never makes you walk 10,000 studs.
+  - Short worlds (100 walls) instead of warps, so a run never makes you walk far.
 - **Retention guidance** (LihFolk vault: Genre Playbook, Progression and Pacing):
   - Rebirths unlock features (dummies), not just a reset.
   - Every zone has a visible reward.
@@ -80,10 +80,9 @@ The HUD, the click handler and the combat loop all read the same `Formula.Stats`
 
 | Milestone | Simulated time |
 |---|---|
-| World 1 wall 100 | ~7 min |
-| World 1 complete (wall 500) | ~1.4 h, ~67 rebirths |
-| World 2 complete | ~11 to 15 h, ~155 rebirths (varies with egg and title luck) |
-| World 3 | long tail (wall ~150 to 250 after 30 h) |
+| World 1 complete (wall 100) | ~0.65 h |
+| World 2 complete | ~6.3 h (varies with egg and title luck) |
+| World 3 | long tail (wall ~90 after 30 h) |
 
 Change numbers in `src/shared/Config/Balance.luau` (wall growth, rewards, rebirth cost, dummies, upgrades) and rerun the simulator:
 
@@ -107,7 +106,7 @@ Known balance choice: the Secret title (1 in 1,000,000, x1000) follows the desig
 All menus are LihFolk windows built once at start-up (`UI/Menus.Define`) and run by the kit controller: fit-to-screen scaling, one menu at a time, dimmer, tap-outside, gamepad focus and ButtonB to close.
 
 - **Left launcher grid:** Heroes, Pets, Upgrades, Titles, Items, Worlds, Rebirth, Settings. **Right column:** Shop, Rewards, Auto (click). Badges (`!`) show when something is affordable or claimable.
-- **HUD:** Aura / Wins / Rebirths chips, per-click and training pills, boss bar, wall progress, boost timers. Toasts sit bottom-centre.
+- **HUD:** Level / Wins / Rebirths chips, a level bar (Aura to the next level), a damage pill, per-click and training pills, boss bar, wall progress, boost timers. Toasts sit bottom-centre.
 - **Egg window** opens from an egg pad's prompt; hatch results play in a full-screen reveal.
 - **Settings** (sound effects, music, reduced motion, larger menus, hide other players' followers) save to the player's data through the `SetSetting` remote (whitelisted keys, booleans only).
 - Kit sources are vendored in `src/ui` with small additions: extra menu themes, fallback icons for game nouns, a right launcher column, `Controller.onHudScale`, and `Theme.muted`.
@@ -130,7 +129,6 @@ Training pads, egg pads and boss arenas are bare markers in the blockout: place 
 The map is generated by `MapBuilder` unless a `Workspace.Map` folder already exists. To hand-build the map, keep the tags and attributes the scripts use:
 - `RoomPlatform` (World, Wall)
 - `WorldPortal` (World)
-- `WarpPad` (World)
 - `EggStand` (Egg), with a ProximityPrompt carrying an `Egg` attribute
 - `TrainingPad` (World, Index, Rebirths, Multiplier)
 - `WorldGate` (World)
@@ -151,7 +149,7 @@ src/server/  -> ServerScriptService.Server
   LihFolk/Leaderboard         global boards (OrderedDataStore, budget-aware)
   Services/GameData           player state, attributes, snapshots, Aura/Wins helpers
   Services/Progression        clicks, auto clicker, passive tick, dummies, rebirth, heroes, upgrades
-  Services/Runs               walls, bosses, rooms, warps, portals, anti-skip
+  Services/Runs               walls, bosses, rooms, portals, anti-skip
   Services/Collection         eggs/pets, titles, artifacts, trails
   Services/Rewards            daily streak, playtime gifts
   Services/Monetization       game passes, developer products (single ProcessReceipt)

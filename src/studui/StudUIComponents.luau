@@ -364,6 +364,64 @@ function C.softGlow(parent: GuiObject, color: Color3, spread: number?, transpare
 	})
 end
 
+-- A light strip along the top (rim) or bottom (shine) edge of a face. On a
+-- rounded face it follows the corner curves, so it reaches the very ends of
+-- the button instead of stopping where the corners start. Returns setColor.
+local function edgeStrip(face: GuiObject, radius: number, thickness: number, color: Color3, bottom: boolean, z: number): (Color3) -> ()
+	local name = if bottom then "Shine" else "Rim"
+	if radius <= thickness then
+		local flat = new("Frame", {
+			Name = name,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, if bottom then 1 else 0),
+			Position = UDim2.fromScale(0, if bottom then 1 else 0),
+			Size = UDim2.new(1, 0, 0, thickness),
+			ZIndex = z,
+			Parent = face,
+		})
+		return function(c: Color3)
+			flat.BackgroundColor3 = c
+		end
+	end
+	-- An inset rounded frame whose outside stroke lands exactly on the face's
+	-- outer `thickness` pixels; a gradient keeps only the top (or bottom) run.
+	local band = new("Frame", {
+		Name = name,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(thickness, thickness),
+		Size = UDim2.new(1, -thickness * 2, 1, -thickness * 2),
+		ZIndex = z,
+		Parent = face,
+	})
+	corner(band, radius - thickness)
+	local line = new("UIStroke", { Color = color, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, LineJoinMode = Enum.LineJoinMode.Round, Parent = band })
+	local fade = new("UIGradient", { Rotation = 90, Parent = line })
+	-- 100 x 100 design px: its on-screen size gives the UIScale in effect.
+	local ruler = new("Frame", { Name = "Ruler", BackgroundTransparency = 1, Size = UDim2.fromOffset(100, 100), Parent = band })
+	local function fit()
+		local scale = ruler.AbsoluteSize.Y / 100
+		local h = band.AbsoluteSize.Y
+		if scale <= 0 or h <= 0 then
+			return
+		end
+		-- the straight edge plus both corner arcs
+		local k = math.clamp(radius * scale / h, 0.02, 0.48)
+		local kp = NumberSequenceKeypoint.new
+		fade.Transparency = if bottom
+			then NumberSequence.new({ kp(0, 1), kp(1 - k - 0.01, 1), kp(1 - k, 0), kp(1, 0) })
+			else NumberSequence.new({ kp(0, 0), kp(k, 0), kp(k + 0.01, 1), kp(1, 1) })
+	end
+	fit()
+	band:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	ruler:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	return function(c: Color3)
+		line.Color = c
+	end
+end
+
+C.edgeStrip = edgeStrip
+
 -- Shine: a diagonal double glint across a face. moving = it sweeps across on a
 -- loop (paused off screen and under Reduced Motion); otherwise it stays put.
 function C.shine(face: GuiObject, radius: number, moving: boolean?, z: number?): Frame
@@ -521,25 +579,9 @@ function C.Slab(props: { [string]: any })
 		Parent = gloss,
 	})
 
-	local rim = new("Frame", {
-		Name = "Rim",
-		BackgroundColor3 = swatch.rim,
-		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(inset, 0),
-		Size = UDim2.new(1, -inset * 2, 0, Size.rim),
-		ZIndex = 4,
-		Parent = face,
-	})
-	local shine = new("Frame", {
-		Name = "Shine",
-		BackgroundColor3 = swatch.shine,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, inset, 1, 0),
-		Size = UDim2.new(1, -inset * 2, 0, Size.rim),
-		ZIndex = 4,
-		Parent = face,
-	})
+	-- rim (top) and shine (bottom) strips run the full width, round corners included
+	local setRim = edgeStrip(face, radius, Size.rim, swatch.rim, false, 4)
+	local setShine = edgeStrip(face, radius, Size.rim, swatch.shine, true, 4)
 
 	-- shine: a diagonal glint. sweep = it slides across (purchase / featured);
 	-- shine = it stays put. Interactive slabs shine by default when
@@ -589,8 +631,8 @@ function C.Slab(props: { [string]: any })
 			faceGradient.Color = Theme.faceSequence(swatch)
 		end
 		slab.BackgroundColor3 = swatch.lip
-		rim.BackgroundColor3 = swatch.rim
-		shine.BackgroundColor3 = swatch.shine
+		setRim(swatch.rim)
+		setShine(swatch.shine)
 		for _, s in glowStrokes do
 			s.Color = lighten(swatch.glow, 0.25)
 		end
@@ -1350,10 +1392,13 @@ function C.Notice(text: string, kind: string?, props: { [string]: any }?)
 	new("UIGradient", { Rotation = 90, Color = Theme.faceSequence(sw), Parent = bar })
 	stroke(bar, Size.outline)
 	corner(bar, 2)
-	new("Frame", { Name = "Rim", BackgroundColor3 = sw.rim, BackgroundTransparency = 0.3, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 2), Parent = bar })
-	new("Frame", { Name = "Lip", BackgroundColor3 = sw.lip, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), Parent = bar })
-	pad(bar, 0, 18)
-	C.Text("small", text, { parent = bar, auto = "x", size = UDim2.fromScale(0, 1), name = "Label" })
+	-- The strips sit on the bar itself (no padding), so they run edge to edge;
+	-- only the text row is padded.
+	new("Frame", { Name = "Rim", BackgroundColor3 = sw.rim, BackgroundTransparency = 0.3, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 2), ZIndex = 2, Parent = bar })
+	new("Frame", { Name = "Lip", BackgroundColor3 = sw.lip, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = bar })
+	local inner = new("Frame", { Name = "Inner", BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), ZIndex = 3, Parent = bar })
+	pad(inner, 0, 18)
+	C.Text("small", text, { parent = inner, auto = "x", size = UDim2.fromScale(0, 1), name = "Label" })
 	if props.parent then
 		bar.Parent = props.parent
 	end

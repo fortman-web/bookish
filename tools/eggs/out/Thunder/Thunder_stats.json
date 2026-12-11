@@ -1,0 +1,13 @@
+{
+ "name": "Thunder",
+ "voxels": 4774,
+ "faces": 2306,
+ "tris": 4612,
+ "colours": 18,
+ "atlas": 256,
+ "size_studs": [
+  5.65,
+  5.65,
+  8.62
+ ]
+}

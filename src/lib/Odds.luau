@@ -124,9 +124,9 @@ function Odds.Pick(finals: { Final }, rng: Random): Final
 	return Odds.PickWith(finals, rng:NextNumber())
 end
 
--- Formats a percentage (0..100). Rounds to four places below the first
--- non-zero digit (or four decimals at 1% and above), trims trailing zeros,
--- and never shows a non-zero chance as 0%.
+-- Formats a percentage (0..100): two decimals at 1% and above (5.56%),
+-- two significant digits below (0.63%, 0.0016%). Trims trailing zeros and
+-- never shows a non-zero chance as 0%.
 function Odds.Format(percent: number): string
 	if percent ~= percent or percent <= 0 then
 		return "0%"
@@ -134,11 +134,11 @@ function Odds.Format(percent: number): string
 	if percent >= 100 then
 		return "100%"
 	end
-	local decimals = 4
+	local decimals = 2
 	if percent < 1 then
 		-- First non-zero digit sits at decimal place -floor(log10(p)).
 		-- Floating error can only add a place here, never remove one.
-		decimals = -math.floor(math.log10(percent)) + 4
+		decimals = -math.floor(math.log10(percent)) + 1
 	end
 	decimals = math.clamp(decimals, 0, 30)
 	local text = string.format(`%.{decimals}f`, percent)

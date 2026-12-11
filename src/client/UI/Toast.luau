@@ -33,14 +33,14 @@ local MESSAGES: { [string]: (any) -> string } = {
 	NotEnoughWins = function(d)
 		return if d and d.cost then `Not enough Wins! You need {Format.Number(d.cost)}.` else "Not enough Wins!"
 	end,
+	NeedLevel = function(d)
+		return if d and d.level then `Reach Level {d.level} to rebirth.` else "Your Level is too low to rebirth."
+	end,
 	NotEnoughAura = function(d)
 		return if d and d.cost then `You need {Format.Number(d.cost)} Aura to rebirth.` else "Not enough Aura!"
 	end,
 	WorldLocked = function()
 		return "That world is still locked."
-	end,
-	CheckpointLocked = function()
-		return "You have not reached that checkpoint yet."
 	end,
 	MaxCharacter = function()
 		return "You own every character!"
@@ -71,6 +71,9 @@ local MESSAGES: { [string]: (any) -> string } = {
 	end,
 	NotAvailable = function()
 		return "Coming soon!"
+	end,
+	NeedPass = function()
+		return "You need the game pass for that."
 	end,
 	Restricted = function()
 		return "This item is not available for your account."

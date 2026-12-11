@@ -200,7 +200,72 @@ function Ui.initials(name: string): string
 	return table.concat(letters)
 end
 
-export type Portrait = { root: Frame, setColor: (Color3) -> (), setText: (string) -> (), setLocked: (boolean) -> () }
+export type Portrait = { root: Frame, setColor: (Color3) -> (), setText: (string) -> (), setLocked: (boolean) -> (), setPet: (string?, boolean?) -> () }
+
+-- 3D pet art: the pet's model (ReplicatedStorage.Assets.Pets.<id>, front at
+-- -Z) in a ViewportFrame, seen from the front-left and slightly above.
+-- Undiscovered pets show as a dark grey silhouette of the same model.
+local UNDISCOVERED = Color3.fromRGB(46, 46, 54)
+
+function Ui.petModel(id: string): Model?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local pets = assets and assets:FindFirstChild("Pets")
+	local model = pets and pets:FindFirstChild(id)
+	return if model and model:IsA("Model") then model else nil
+end
+
+-- The egg standing on its stand in the world (MapBuilder clones it from
+-- ServerStorage.EggModels and tags it "EggModel"); nil when not streamed in.
+function Ui.eggModel(id: string): BasePart?
+	for _, part in game:GetService("CollectionService"):GetTagged("EggModel") do
+		if part.Name == `EggModel_{id}` and part:IsA("BasePart") then
+			return part
+		end
+	end
+	return nil
+end
+
+function Ui.petView(source: Instance): ViewportFrame
+	local view = Ui.new("ViewportFrame", {
+		Name = "PetView",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		Ambient = Color3.fromRGB(170, 170, 180),
+		LightColor = Color3.new(1, 1, 1),
+		LightDirection = Vector3.new(-0.5, -1, -0.7),
+	})
+	local model: Model
+	if source:IsA("Model") then
+		model = source:Clone()
+	else
+		model = Instance.new("Model")
+		local part = source:Clone() :: BasePart
+		part.CFrame = CFrame.Angles(0, math.pi / 2, 0)
+		part.Parent = model
+	end
+	-- A clone keeps its tags: drop them so world code (egg bobbing) ignores it.
+	local CollectionService = game:GetService("CollectionService")
+	for _, inst in { model, unpack(model:GetDescendants()) } do
+		for _, tag in CollectionService:GetTags(inst) do
+			CollectionService:RemoveTag(inst, tag)
+		end
+	end
+	model.Parent = view
+	local box, extent = model:GetBoundingBox()
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 30
+	camera.Parent = view
+	view.CurrentCamera = camera
+	local reach = extent.Magnitude / 2
+	local distance = reach / math.tan(math.rad(camera.FieldOfView / 2)) * 0.95
+	local angle = math.rad(28)
+	local direction = Vector3.new(-math.sin(angle), 0.32, -math.cos(angle)).Unit
+	local centre = box.Position
+	camera.CFrame = CFrame.lookAt(centre + direction * distance, centre)
+	return view
+end
 
 function Ui.portrait(props: { key: string?, text: string, color: Color3, size: number, ring: Color3?, parent: Instance?, layoutOrder: number?, position: UDim2?, anchor: Vector2? }): Portrait
 	local size = props.size
@@ -237,13 +302,20 @@ function Ui.portrait(props: { key: string?, text: string, color: Color3, size: n
 	end
 	local color = props.color
 	local locked = false
+	local petView: ViewportFrame? = nil
+	local petId: string? = nil
+	local petKnown = true
 	local function paint()
 		local c = if locked then Theme.Roles.locked.bottom else color
 		gradient.Color = ColorSequence.new(c:Lerp(Color3.new(1, 1, 1), 0.3), c:Lerp(P.ink, 0.15))
-		label.Visible = not locked and art == nil
+		label.Visible = not locked and art == nil and petView == nil
 		lock.Visible = locked
 		if art then
-			art.Visible = not locked
+			art.Visible = not locked and petView == nil
+		end
+		if petView then
+			petView.Visible = not locked
+			petView.ImageColor3 = if petKnown then Color3.new(1, 1, 1) else UNDISCOVERED
 		end
 	end
 	paint()
@@ -261,6 +333,24 @@ function Ui.portrait(props: { key: string?, text: string, color: Color3, size: n
 		end,
 		setLocked = function(value: boolean)
 			locked = value
+			paint()
+		end,
+		-- Shows the pet's 3D model (if it has one); discovered = false draws it
+		-- as a dark grey silhouette. nil removes it.
+		setPet = function(id: string?, discovered: boolean?)
+			petKnown = discovered ~= false
+			if id ~= petId then
+				petId = id
+				if petView then
+					petView:Destroy()
+					petView = nil
+				end
+				local source = if id then Ui.petModel(id) else nil
+				if source then
+					petView = Ui.petView(source)
+					petView.Parent = root
+				end
+			end
 			paint()
 		end,
 		ring = ring,

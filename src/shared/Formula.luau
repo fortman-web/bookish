@@ -25,11 +25,12 @@ local Formula = {}
 ---------------------------------------------------------------------------
 
 Formula.LaneWidth = 44
-Formula.WallSpacing = 16
-Formula.RoomLength = 48
+Formula.WallSpacing = 24
+Formula.RoomLength = 36
 Formula.BossArenaLength = 60
 Formula.FirstWallZ = 24
-Formula.HubDepth = 170 -- hub spans Z = -HubDepth .. 0
+Formula.HubDepth = 110 -- hub spans Z = -HubDepth .. 0
+Formula.HubHalfWidth = 65 -- hub spans X = -65 .. 65
 Formula.FloorY = 0
 
 function Formula.WorldOrigin(world: number): Vector3
@@ -54,7 +55,7 @@ function Formula.WallZ(wall: number): number
 		+ (wall // Balance.BossEvery) * Formula.BossArenaLength
 end
 
--- Centre Z of the checkpoint room that follows wall i (i must be a room wall).
+-- Centre Z of the reward room that follows wall i (i must be a room wall).
 function Formula.RoomZ(wall: number): number
 	return Formula.WallZ(wall) + Formula.WallSpacing / 2 + Formula.RoomLength / 2
 end
@@ -75,31 +76,40 @@ function Formula.RoomPosition(world: number, wall: number): Vector3
 	return Formula.WorldOrigin(world) + Vector3.new(0, 0, Formula.RoomZ(wall))
 end
 
--- Where a player stands when starting a run from checkpoint `wall` (0 = hub start line).
-function Formula.CheckpointPosition(world: number, wall: number): Vector3
-	if wall <= 0 then
-		return Formula.WorldOrigin(world) + Vector3.new(0, 4, -12)
-	end
-	-- Past the reward platform (RoomZ - 3 .. RoomZ + 11), a few steps before the next wall.
-	return Formula.RoomPosition(world, wall) + Vector3.new(0, 4, 17)
+-- Where a run starts: the start line in front of the lane gate.
+function Formula.StartPosition(world: number): Vector3
+	return Formula.WorldOrigin(world) + Vector3.new(0, 4, -12)
 end
 
 function Formula.SpawnPosition(world: number): Vector3
 	return Formula.WorldOrigin(world) + Vector3.new(0, 4, -Formula.HubDepth + 20)
 end
 
--- Training dummies line both sides of the hub, strongest closest to the lane.
+-- Training pads: a 3 x 3 grid of small squares on the right of the main path
+-- (facing the lane, right is -X). Columns step away from the path, rows step
+-- toward the lane, so the strongest pad is the far corner nearest the gate.
+Formula.DummyGridX = { -24, -40, -56 }
+Formula.DummyGridZ = { -72, -56, -40 }
 function Formula.DummyPosition(world: number, index: number): Vector3
-	local side = if index % 2 == 1 then -1 else 1
-	local row = (index - 1) // 2
-	return Formula.WorldOrigin(world) + Vector3.new(side * 48, 0, -140 + row * 28)
+	local row = (index - 1) // 3 + 1
+	local col = (index - 1) % 3 + 1
+	return Formula.WorldOrigin(world) + Vector3.new(Formula.DummyGridX[col], 0, Formula.DummyGridZ[row])
 end
 
--- Egg stands across the back of the hub.
+-- True when (x, z) is on the square pad centred at `at` (a small margin so a
+-- player standing on the rim still counts).
+function Formula.OnDummyPad(at: Vector3, position: Vector3): boolean
+	local half = Balance.DummyHalfSize + 1
+	return math.abs(position.X - at.X) <= half and math.abs(position.Z - at.Z) <= half
+end
+
+-- Egg stands: one row on a grey terrace left of the main path (+X), facing it.
+Formula.EggTerraceX = 38
+Formula.EggTerraceZ = -58
+Formula.EggSpread = 11
 function Formula.EggPosition(world: number, slot: number, count: number): Vector3
-	local spread = 14
-	local x = (slot - (count + 1) / 2) * spread
-	return Formula.WorldOrigin(world) + Vector3.new(x, 0, -128)
+	local z = Formula.EggTerraceZ + (slot - (count + 1) / 2) * Formula.EggSpread
+	return Formula.WorldOrigin(world) + Vector3.new(Formula.EggTerraceX, 0, z)
 end
 
 ---------------------------------------------------------------------------
@@ -119,19 +129,20 @@ function Formula.WallHP(world: number, wall: number): number
 	return hp
 end
 
--- Base Wins of the room after wall i (before Wins multipliers).
+-- Value of wall i, before Wins multipliers (unrounded). Walls pay nothing
+-- themselves; pads and boss kills are multiples of this.
+local function wallWinsRaw(world: number, wall: number): number
+	return Balance.WallWinsBase * Balance.WallWinsGrowth ^ (Formula.GlobalWall(world, wall) - 1)
+end
+
+-- Base Wins of the reward platform in the room after wall i. Grows with every
+-- room, also across worlds; no extra for the room next to a boss.
 function Formula.RoomWins(world: number, wall: number): number
-	local k = Formula.GlobalWall(world, wall) // Balance.RoomEvery
-	local wins = Balance.RoomWinsBase * Balance.RoomWinsGrowth ^ (k - 1)
-	if Formula.IsBoss(wall) then
-		wins *= Balance.BossRoomMultiplier
-	end
-	return math.floor(wins + 0.5)
+	return math.max(1, math.floor(wallWinsRaw(world, wall) * Balance.RoomWinsMultiplier + 0.5))
 end
 
 function Formula.BossKillWins(world: number, wall: number): number
-	local k = Formula.GlobalWall(world, wall) // Balance.RoomEvery
-	return math.floor(Balance.RoomWinsBase * Balance.RoomWinsGrowth ^ (k - 1) * Balance.BossKillMultiplier + 0.5)
+	return math.max(1, math.floor(wallWinsRaw(world, wall) * Balance.BossKillMultiplier + 0.5))
 end
 
 function Formula.BossIndex(wall: number): number
@@ -149,8 +160,7 @@ function Formula.BestRoomWins(data: any): number
 	for world, maxWall in data.MaxWall do
 		local room = (maxWall // Balance.RoomEvery) * Balance.RoomEvery
 		if room > 0 then
-			local k = Formula.GlobalWall(world, room) // Balance.RoomEvery
-			best = math.max(best, Balance.RoomWinsBase * Balance.RoomWinsGrowth ^ (k - 1))
+			best = math.max(best, Formula.RoomWins(world, room))
 		end
 	end
 	return math.floor(best)
@@ -161,11 +171,65 @@ function Formula.TitleRollCost(data: any): number
 end
 
 ---------------------------------------------------------------------------
+-- Levels: Aura is experience, Level sets damage and gates rebirth
+---------------------------------------------------------------------------
+
+-- Total Aura needed to reach `level` (level 1 needs 0).
+function Formula.LevelAura(level: number): number
+	if level <= 1 then
+		return 0
+	end
+	local g = Balance.LevelGrowth
+	return Balance.LevelBase * (g ^ (level - 1) - 1) / (g - 1)
+end
+
+-- Level reached with `aura` (1 or more). Uses the closed form, then steps one
+-- level either way so float error can never show the wrong level.
+function Formula.Level(aura: number): number
+	if aura ~= aura or aura <= 0 then
+		return 1
+	end
+	local g = Balance.LevelGrowth
+	local level = math.max(1, 1 + math.floor(math.log(aura * (g - 1) / Balance.LevelBase + 1) / math.log(g)))
+	if Formula.LevelAura(level) > aura then
+		level -= 1
+	elseif Formula.LevelAura(level + 1) <= aura then
+		level += 1
+	end
+	return math.max(1, level)
+end
+
+-- (fraction 0..1 towards the next level, Aura into this level, Aura this level needs)
+function Formula.LevelProgress(aura: number): (number, number, number)
+	local level = Formula.Level(aura)
+	local from = Formula.LevelAura(level)
+	local span = Formula.LevelAura(level + 1) - from
+	local into = math.max(0, aura - from)
+	return math.clamp(into / span, 0, 1), into, span
+end
+
+-- Base damage of one follower hit at `level`, before damage multipliers.
+function Formula.LevelDamage(level: number): number
+	local g = Balance.DamageGrowth
+	return Balance.DamageBase * (g ^ math.max(1, level) - 1) / (g - 1)
+end
+
+---------------------------------------------------------------------------
 -- Rebirth
 ---------------------------------------------------------------------------
 
+-- Level needed for the next rebirth: 10, 20, 30, ...
+function Formula.RebirthLevel(rebirths: number): number
+	return Balance.RebirthLevelStep * (rebirths + 1)
+end
+
+-- Aura needed for the next rebirth (the Aura total of its level).
 function Formula.RebirthCost(rebirths: number): number
-	return Balance.RebirthBase * Balance.RebirthGrowth ^ rebirths
+	return Formula.LevelAura(Formula.RebirthLevel(rebirths))
+end
+
+function Formula.CanRebirth(aura: number, rebirths: number): boolean
+	return Formula.Level(aura) >= Formula.RebirthLevel(rebirths)
 end
 
 function Formula.RebirthMultiplier(rebirths: number): number
@@ -220,8 +284,8 @@ export type Stats = {
 	boostAura: number,
 	passAura: number,
 	wins: number,
-	damage: number,
-	bossDamage: number,
+	damage: number, -- multiplier on LevelDamage for walls
+	bossDamage: number, -- multiplier on LevelDamage for bosses
 	attackInterval: number,
 	walkSpeed: number,
 	eggLuck: number,
@@ -296,8 +360,8 @@ function Formula.Stats(data: any, ctx: StatsContext): Stats
 	local auraMultiplier = rebirth * pets * title * artifactAura * trail * upgradeAura * boostAura * passAura
 
 	local damageUp = 1 + Formula.UpgradeEffect("Damage", level("Damage"))
-	local damage = Balance.DamageFromAura * damageUp * (1 + (art.WallDamage or 0))
-	local bossDamage = Balance.DamageFromAura * damageUp * (1 + (art.BossDamage or 0))
+	local damage = damageUp * (1 + (art.WallDamage or 0))
+	local bossDamage = damageUp * (1 + (art.BossDamage or 0))
 
 	local interval = Balance.AttackInterval * Formula.UpgradeEffect("AttackSpeed", level("AttackSpeed"))
 	interval /= 1 + (art.AttackSpeed or 0)

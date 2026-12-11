@@ -1,15 +1,17 @@
 --!strict
--- The wall-breaking run: walls, bosses, checkpoint rooms, warps and portals.
+-- The wall-breaking run: walls, bosses, reward rooms and portals.
 --
 -- Walls are per player: each client draws only its own walls (locally) and
 -- the server keeps the truth here. Damage is computed only on the server
--- from the player's real position, Aura and stats; the client never reports
+-- from the player's real position, Level and stats; the client never reports
 -- hits. Walking past an unbroken wall (noclip, teleport exploits) puts the
 -- player back in front of it.
 --
--- A run starts at the hub (wall 0) or at any checkpoint room already
--- reached. Stepping on a room's reward platform pays its Wins once and ends
--- the run (back to the hub), which is the farming loop of the genre.
+-- Every run starts at the hub (wall 0); there are no checkpoints or warps.
+-- Each broken wall pays Wins, each boss pays a bigger Wins reward plus a
+-- chance at its Artifact. Stepping on a room's reward platform pays its Wins
+-- once and ends the run (back to the start line), which is the farming loop
+-- of the genre.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -46,7 +48,7 @@ type BossFight = {
 
 type Run = {
 	world: number,
-	start: number, -- checkpoint the run started from (walls <= start count as broken)
+	start: number, -- always 0: runs start at the hub (kept for the client's RunState)
 	broken: number, -- last broken wall in this run
 	hp: number, -- remaining HP of wall broken + 1
 	attackTimer: number,
@@ -140,35 +142,6 @@ local function endBoss(player: Player, run: Run, result: string, extra: { [strin
 	if bossPush then
 		bossPush:Fire(player, "end", { wall = fight.wall, result = result, extra = extra })
 	end
-end
-
--- Starts a run at the hub (checkpoint 0) or at a reached checkpoint room.
-function Runs.Start(player: Player, world: number, checkpoint: number): Net.Result
-	local data = GameData.Get(player)
-	if not data then
-		return Net.fail("NotReady")
-	end
-	if world < 1 or world > data.MaxWorld then
-		return Net.fail("WorldLocked")
-	end
-	if checkpoint % Balance.RoomEvery ~= 0 or checkpoint < 0 or checkpoint > (data.MaxWall[world] or 0) or checkpoint >= Balance.WallsPerWorld then
-		return Net.fail("CheckpointLocked")
-	end
-	preload(player, Formula.CheckpointPosition(world, checkpoint))
-	if not player.Parent then
-		return Net.fail("NotReady")
-	end
-	local run = runs[player]
-	if run then
-		endBoss(player, run, "left")
-	end
-	if data.World ~= world then
-		data.World = world
-		GameData.Changed(player, true)
-	end
-	newRun(player, world, checkpoint)
-	teleport(player, Formula.CheckpointPosition(world, checkpoint))
-	return Net.ok({ world = world, checkpoint = checkpoint })
 end
 
 -- Back to the hub spawn of a world (unlocked worlds only).
@@ -291,7 +264,7 @@ local function failBoss(player: Player, run: Run, reason: string)
 	run.hp = Formula.WallHP(run.world, fight.wall)
 	sendRun(player)
 	if reason == "time" then
-		Notify.Send(player, "The boss was too strong! Gain more Aura and try again.", "bad")
+		Notify.Send(player, "The boss was too strong! Level up and try again.", "bad")
 		local back = Formula.WorldOrigin(run.world) + Vector3.new(0, 4, Formula.WallZ(fight.wall) - Formula.BossArenaLength - 10)
 		teleport(player, back)
 	end
@@ -330,13 +303,8 @@ end
 
 local function attack(player: Player, data: { [string]: any }, run: Run, stats: Formula.Stats, wall: number)
 	local fight = run.boss
-	local damage = data.Aura * (if fight then stats.bossDamage else stats.damage)
-	if damage <= 0 then
-		local now = os.clock()
-		if now - run.lastWarn > 6 then
-			run.lastWarn = now
-			Notify.Send(player, "You have no Aura! Click (or train at a dummy) to power up.", "bad")
-		end
+	local damage = Formula.LevelDamage(Formula.Level(data.Aura)) * (if fight then stats.bossDamage else stats.damage)
+	if damage ~= damage or damage <= 0 then
 		return
 	end
 	run.hp -= damage
@@ -453,7 +421,7 @@ local function claimRoom(player: Player, world: number, wall: number)
 	Runs.RoomClaimed:Fire(player, world, wall, wins)
 	-- End of the run: back to the start line of this world.
 	newRun(player, world, 0)
-	teleport(player, Formula.CheckpointPosition(world, 0))
+	teleport(player, Formula.StartPosition(world))
 end
 
 local function usePortal(player: Player, fromWorld: number)
@@ -515,11 +483,6 @@ function Runs.Init()
 	hitPush = Net.Push("WallHit")
 	bossPush = Net.Push("Boss")
 
-	Net.Handle("StartRun", {
-		rate = { burst = 3, perSecond = 1 },
-		args = { T.integer(1, #Config.Worlds), T.integer(0, Balance.WallsPerWorld) },
-		handler = Runs.Start,
-	})
 	Net.Handle("Travel", {
 		rate = { burst = 3, perSecond = 1 },
 		args = { T.integer(1, #Config.Worlds) },
@@ -539,16 +502,6 @@ function Runs.Init()
 			usePortal(player, world)
 		end
 	end)
-	hookTouch("WarpPad", function(player: Player, part: BasePart)
-		local world = part:GetAttribute("World")
-		local data = GameData.Get(player)
-		if type(world) == "number" and data then
-			local best = ((data.MaxWall[world] or 0) // Balance.RoomEvery) * Balance.RoomEvery
-			best = math.min(best, Balance.WallsPerWorld - Balance.RoomEvery)
-			Runs.Start(player, world, best)
-		end
-	end)
-
 	local function onCharacter(player: Player, character: Model)
 		local data = GameData.Get(player)
 		local world = if data then data.World else 1

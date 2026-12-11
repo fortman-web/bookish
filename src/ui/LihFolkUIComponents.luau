@@ -1837,13 +1837,48 @@ function Components.SettingRow(props: SettingRowProps): SettingRow
 		})
 	end
 
-	local toggle = Components.Toggle({
-		value = props.value,
-		anchor = Vector2.new(1, 0.5),
-		position = UDim2.fromScale(1, 0.5),
-		onChanged = props.onChanged,
-		parent = content,
-	})
+	-- The game's stud-style toggle (red OFF / green ON slab knob) when the
+	-- StudUI kit is installed, so every toggle looks the same; the kit's own
+	-- pill toggle otherwise.
+	local toggle: Toggle
+	local studKit = game:GetService("ReplicatedStorage"):FindFirstChild("StudUI")
+	local studComponents = studKit and studKit:FindFirstChild("StudUIComponents")
+	if studComponents then
+		local Stud = (require :: any)(studComponents)
+		local onChanged = props.onChanged
+		local stud = Stud.Toggle({
+			name = "Toggle",
+			label = "",
+			value = props.value,
+			size = UDim2.fromOffset(100, 40),
+			anchor = Vector2.new(1, 0.5),
+			position = UDim2.fromScale(1, 0.5),
+			parent = content,
+			onChanged = onChanged,
+		})
+		toggle = {
+			root = stud.root,
+			hit = stud.root,
+			set = function(value: boolean, silent: boolean?)
+				if value == stud.get() then
+					return
+				end
+				stud.set(value)
+				if not silent and onChanged then
+					onChanged(value)
+				end
+			end,
+			get = stud.get,
+		} :: any
+	else
+		toggle = Components.Toggle({
+			value = props.value,
+			anchor = Vector2.new(1, 0.5),
+			position = UDim2.fromScale(1, 0.5),
+			onChanged = props.onChanged,
+			parent = content,
+		})
+	end
 	toggle.hit.Selectable = false -- the row is the single gamepad stop
 
 	local rowHit = Instance.new("TextButton")

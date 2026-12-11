@@ -1,0 +1,13 @@
+{
+ "name": "Rift",
+ "voxels": 4664,
+ "faces": 2124,
+ "tris": 4248,
+ "colours": 15,
+ "atlas": 128,
+ "size_studs": [
+  5.12,
+  5.12,
+  8.35
+ ]
+}

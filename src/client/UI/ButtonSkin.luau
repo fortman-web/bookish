@@ -42,8 +42,10 @@ return function(parts)
 	C.corner(gloss, radius)
 	C.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.8, 1), Parent = gloss })
 
-	local rim = C.new("Frame", { Name = "Rim", BorderSizePixel = 0, Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, -4, 0, 2), ZIndex = 3, Parent = face })
-	local line = C.new("Frame", { Name = "ShineLine", BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2, 1, 0), Size = UDim2.new(1, -4, 0, 2), ZIndex = 3, Parent = face })
+	-- Rim and shine lines run the full width, following the rounded corners.
+	local radiusPx = if typeof(radius) == "UDim" then (if radius.Scale > 0 then 999 else radius.Offset) else radius
+	local setRim = C.edgeStrip(face, radiusPx, 2, WHITE, false, 3)
+	local setLine = C.edgeStrip(face, radiusPx, 2, WHITE, true, 3)
 
 	C.shine(face, radius, parts.purchase, 4)
 	local glow = C.softGlow(parts.root, WHITE, 12, 0.3)
@@ -54,8 +56,8 @@ return function(parts)
 
 	local role = parts.role
 	local function paint(sw)
-		rim.BackgroundColor3 = sw.top:Lerp(WHITE, 0.65)
-		line.BackgroundColor3 = sw.top:Lerp(WHITE, 0.3)
+		setRim(sw.top:Lerp(WHITE, 0.65))
+		setLine(sw.top:Lerp(WHITE, 0.3))
 		if glow then
 			glow.ImageColor3 = sw.top:Lerp(WHITE, 0.15)
 		end
@@ -65,7 +67,7 @@ return function(parts)
 		if glow then
 			glow.Visible = not inactive
 		end
-		dim.BackgroundTransparency = if parts.purchase and role == "locked" then 0.78 else 1
+		dim.BackgroundTransparency = if parts.purchase and role == "locked" then 0.5 else 1 -- clearly dimmed when unaffordable
 	end
 	paint(parts.swatch)
 	applyRole()

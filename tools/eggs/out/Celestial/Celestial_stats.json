@@ -1,0 +1,13 @@
+{
+ "name": "Celestial",
+ "voxels": 4793,
+ "faces": 2338,
+ "tris": 4676,
+ "colours": 17,
+ "atlas": 256,
+ "size_studs": [
+  5.65,
+  5.38,
+  7.81
+ ]
+}

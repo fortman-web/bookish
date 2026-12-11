@@ -1,7 +1,7 @@
 --!nonstrict
 -- Always-on HUD in the Stud UI style (ReplicatedStorage.StudUI, see UI/Stud.luau).
---   top centre     Aura (focal, glowing) / Wins / Rebirths stat slabs
---   under it       boss bar (only during a boss fight), then notices (Toast)
+--   top centre     Level (focal, glowing) / Wins / Rebirths stat slabs
+--   under it       level bar (Aura to the next level), boss bar (only during a boss fight), then notices (Toast)
 --   bottom left    Aura per click, training multiplier
 --   bottom centre  world name and wall progress
 --   left grid      menu launcher tiles (added by Menus.Define)
@@ -109,13 +109,15 @@ function Hud.Mount()
 	local margin = Theme.Size.screenMargin
 
 	-- Top centre: stat slabs --------------------------------------------------
-	local auraValue = statSlab(hud.top, "aura", "AURA", "purple", 220, 2, true)
+	local levelValue = statSlab(hud.top, "star", "LEVEL", "purple", 220, 2, true)
 	local winsValue = statSlab(hud.top, "wins", "WINS", "yellow", 180, 1)
 	local rebirthValue = statSlab(hud.top, "rebirth", "REBIRTHS", "coral", 170, 3)
 
 	-- Boss bar (between the top bar and the notices)
-	hud.notices.LayoutOrder = 3
-	local bossCard = C.Slab({ name = "Boss", color = "dark", size = UDim2.fromOffset(520, 84), lip = 5, studs = false, order = 2, parent = hud.top.Parent })
+	-- Level bar: Aura into this level / Aura the level needs, and damage.
+	hud.notices.LayoutOrder = 4
+	local levelBar = C.ProgressBar({ name = "LevelBar", value = 0, color = "purple", text = "", size = UDim2.fromOffset(460, 30), order = 2, parent = hud.top.Parent })
+	local bossCard = C.Slab({ name = "Boss", color = "dark", size = UDim2.fromOffset(520, 84), lip = 5, studs = false, order = 3, parent = hud.top.Parent })
 	bossCard.root.Visible = false
 	local bossIcon = Icons.make("boss", UDim2.fromOffset(36, 36))
 	bossIcon.Position = UDim2.fromOffset(10, 6)
@@ -131,6 +133,8 @@ function Hud.Mount()
 	local training = C.Stat({ icon = "train", text = "TRAINING x2", color = Palette.greenText, small = true, order = 1, parent = hud.bottomLeft })
 	training.root.Visible = false
 	local perClick = C.Stat({ icon = "click", text = "+1 / click", color = Palette.gold, order = 2, parent = hud.bottomLeft })
+	local damage = C.Stat({ icon = "boss", text = "0 damage", color = Palette.redText, order = 3, parent = hud.bottomLeft })
+	local lastLevel, lastLevelToast = 0, 0
 
 	-- Bottom centre: Auto Clickers, world name and wall progress --------------
 	local bottom = region("WallProgress", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -margin), Vector2.new(400, 124), hud.gui)
@@ -205,7 +209,20 @@ function Hud.Mount()
 
 	-- Updates -------------------------------------------------------------------
 	local function refreshNumbers()
-		auraValue.Text = Format.Number(Store.Aura())
+		local aura = Store.Aura()
+		local level = Formula.Level(aura)
+		levelValue.Text = Format.Number(level)
+		local fraction, into, span = Formula.LevelProgress(aura)
+		levelBar.setValue(fraction, `{Format.Number(into)} / {Format.Number(span)} AURA`)
+		local stats = Store.stats
+		if stats then
+			damage.setText(`{Format.Number(Formula.LevelDamage(level) * stats.damage)} damage`)
+		end
+		if level > lastLevel and lastLevel > 0 and os.clock() - lastLevelToast > 1.5 then
+			lastLevelToast = os.clock()
+			Toast.Show(`Level {Format.Number(level)}!`, "good")
+		end
+		lastLevel = level
 		winsValue.Text = Format.Number(Store.Wins())
 		rebirthValue.Text = Format.Number(player:GetAttribute("Rebirths") or 0)
 	end
@@ -261,7 +278,10 @@ function Hud.Mount()
 			local left = if expires then expires - now else 0
 			bar.Visible = left > 0
 			if left > 0 then
-				bar.Label.Text = `{Balance.BoostKinds[kind].name}  {Format.Time(left)}`
+				local label = bar:FindFirstChild("Label", true)
+				if label then
+					label.Text = `{Balance.BoostKinds[kind].name}  {Format.Time(left)}`
+				end
 			end
 		end
 	end

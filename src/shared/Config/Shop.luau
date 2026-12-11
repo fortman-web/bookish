@@ -27,6 +27,7 @@ local Passes: { Pass } = {
 	{ key = "VIP", id = 0, name = "VIP", description = "VIP tag, gold name and x1.25 Aura.", robuxHint = 299 },
 	{ key = "FastAttack", id = 0, name = "Fast Attack", description = "Your characters attack 25% faster.", robuxHint = 149 },
 	{ key = "OPAutoClicker", id = 0, name = "OP Auto Clicker", description = "Auto clicks 3x faster than the free Auto Clicker.", robuxHint = 39 },
+	{ key = "AutoRebirth", id = 0, name = "Auto Rebirth", description = "Rebirths for you as soon as you have enough Aura. Turn it on or off any time.", robuxHint = 149 },
 }
 
 local Products: { Product } = {
